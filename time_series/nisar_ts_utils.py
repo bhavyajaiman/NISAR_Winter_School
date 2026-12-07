@@ -1,39 +1,108 @@
 """
 nisar_ts_utils.py
------------------
-Helper functions for preprocessing, geocoding, clipping, and visualizing
-NISAR L2 GCOV (.h5) time-series data for workshop and cookbook workflows.
+Helper module for NISAR L2 GCOV Backscatter Time-Series Analysis Workshop (10 m posting)
+- Crop Growth   : Dual-Pol Radar Vegetation Index (DpRVI)
+- Flood Mapping : Otsu Automatic Thresholding Inundation Detection
+- Deforestation : Dual-Pol Change Vector Analysis (CVA)
 """
 
-from pathlib import Path
+from __future__ import annotations
+
 import re
 from datetime import datetime
+from pathlib import Path
+
+import h5py
+import ipywidgets as widgets
+import matplotlib.dates as mdates
+import matplotlib.pyplot as plt
+from matplotlib.colors import ListedColormap
+from matplotlib.ticker import FormatStrFormatter
 import numpy as np
 import pandas as pd
-import h5py
-from osgeo import gdal
 import rasterio
-from rasterio.windows import Window
-from rasterio.windows import transform as window_transform
-from rasterio.warp import reproject, Resampling
-from shapely import wkt
-from shapely.ops import transform as shapely_transform
-from pyproj import Transformer
-import matplotlib.pyplot as plt
-import matplotlib.dates as mdates
-import ipywidgets as widgets
-from IPython.display import display, clear_output
+from rasterio.transform import Affine
+from rasterio.warp import Resampling, reproject
+from IPython.display import clear_output, display
+from osgeo import gdal, ogr, osr
 
 gdal.UseExceptions()
 
+# ---------------------------------------------------------------------------
+# 1. Study Site Configurations & Directory Resolver
+# ---------------------------------------------------------------------------
 
-# ==============================================================================
-# 1. METADATA & FILENAME PARSING
-# ==============================================================================
+STUDY_SITES: dict[str, dict[str, str]] = {
+    "Crop Growth": {
+        "folder": "ts_crop",
+        "site_name": "Baghapurana–Moga Intensive Irrigated Cropland, Punjab",
+        "method": "DpRVI (Dual-Pol Radar Vegetation Index)",
+        "wkt": (
+            "POLYGON((74.8177 30.6312,75.0104 30.6312,75.0104 30.7786,74.8177 30.7786,74.8177 30.6312))"
+        ),
+        "description": (
+            "Pure intensive wheat-rice agricultural core (~10.5 x 10 km); "
+            "DpRVI captures crop emergence, canopy volume growth, and harvest drop."
+        ),
+    },
+    "Flood Mapping": {
+        "folder": "ts_flood",
+        "site_name": "Koshi Active Braided Channel & Embankment Belt, Supaul (Bihar)",
+        "method": "Otsu Automatic Thresholding (Specular Water Mask)",
+        "wkt": (
+            "POLYGON((85.7675 25.0845,86.684 25.0845,86.684 25.6278,85.7675 25.6278,85.7675 25.0845))"
+        ),
+        "description": (
+            "Active braided Koshi river corridor & embankment floodplain (~11 x 10 km); "
+            "Otsu thresholding separates open specular floodwater from land."
+        ),
+    },
+    "Deforestation": {
+        "folder": "ts_deforestation",
+        "site_name": "Yellapur–Mundgod Forest Transition & Clearing Belt, Western Ghats",
+        "method": "CVA (Dual-Pol Change Vector Analysis)",
+        "wkt": (
+            "POLYGON ((74.7300 14.9500, 74.8200 14.9500, 74.8200 15.0400, 74.7300 15.0400, 74.7300 14.9500))"
+        ),
+        "description": (
+            "Eastern moist-deciduous forest edge (~9.7 x 10 km); "
+            "CVA magnitude and angle isolate forest canopy clearing relative to baseline."
+        ),
+    },
+}
 
+
+def setup_workspace_dirs(work_dir: str | Path, application: str) -> dict[str, Path]:
+    """Resolve and create the time_series/ directory layout for the selected application."""
+    if application not in STUDY_SITES:
+        raise ValueError(f"Unknown application '{application}'. Choose from: {list(STUDY_SITES.keys())}")
+
+    root = Path(work_dir).resolve()
+    raw_data_dir = root / "data"
+    app_slug = STUDY_SITES[application]["folder"]
+    app_root = root / app_slug
+    app_data_dir = app_root / f"{app_slug}_data"
+    app_out_dir = app_root / f"{app_slug}_outputs"
+
+    for d in (raw_data_dir, app_data_dir, app_out_dir):
+        d.mkdir(parents=True, exist_ok=True)
+
+    return {
+        "work_dir": root,
+        "raw_data_dir": raw_data_dir,
+        "app_dir": app_root,
+        "app_data_dir": app_data_dir,
+        "app_out_dir": app_out_dir,
+        "app_slug": app_slug,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 2. Granule Discovery & GDAL Geocoding Inspection
+# ---------------------------------------------------------------------------
 
 def date_from_filename(filepath: str | Path) -> datetime:
-    """Extract acquisition start date from a NISAR GCOV filename."""
+    """Extract acquisition start UTC timestamp from a NISAR L2 GCOV filename."""
     fname = Path(filepath).name
     match = re.search(r"_(\d{8}T\d{6})_", fname)
     if match:
@@ -41,49 +110,90 @@ def date_from_filename(filepath: str | Path) -> datetime:
     raise ValueError(f"Could not parse acquisition timestamp from: {fname}")
 
 
-def parse_nisar_metadata(h5_files: list[str | Path]) -> pd.DataFrame:
-    """Build a sorted DataFrame of local NISAR GCOV .h5 files with orbit/CRID metadata."""
+def discover_nisar_granules(
+    data_dir: str | Path,
+    pol_mode: str = "DHDH",
+    aoi_wkt: str | None = None,
+    validate_hdf5: bool = True,
+) -> pd.DataFrame:
+    """Scan `data_dir` for valid NISAR L2 GCOV .h5 granules overlapping `aoi_wkt`."""
+    data_dir = Path(data_dir).resolve()
+    h5_files = sorted(data_dir.glob("NISAR_L2_*_GCOV_*.h5"))
+
+    aoi_env = None
+    if aoi_wkt:
+        aoi_env = ogr.CreateGeometryFromWkt(aoi_wkt).GetEnvelope()
+
     records = []
     for f in h5_files:
-        p = Path(f)
-        parts = p.stem.split("_")
-        records.append(
-            {
-                "Dates": date_from_filename(p),
-                "FILENAME": p.stem,
-                "PATH": p,
-                "CYCLE": parts[4] if len(parts) > 4 else None,
-                "TRACK": parts[5] if len(parts) > 5 else None,
-                "ORBIT": parts[6]
-                if len(parts) > 6
-                else None,  # 'A' (Ascending) or 'D' (Descending)
-                "POL_MODE": parts[9] if len(parts) > 9 else None,  # e.g., DHDH, DVNA
-                "CRID": parts[13] if len(parts) > 13 else None,  # e.g., P05023
-            }
-        )
-    df = pd.DataFrame(records).sort_values("Dates").reset_index(drop=True)
+        if pol_mode and f"_{pol_mode}_" not in f.name:
+            continue
+
+        try:
+            acq_dt = date_from_filename(f)
+        except ValueError:
+            continue
+
+        epsg = None
+        if validate_hdf5 or aoi_env is not None:
+            try:
+                with h5py.File(f, "r") as hf:
+                    grid_grp = hf["science"]["LSAR"]["GCOV"]["grids"]["frequencyA"]
+                    epsg = int(grid_grp["projection"][()])
+                    if aoi_env is not None:
+                        x_coords = grid_grp["xCoordinates"][:]
+                        y_coords = grid_grp["yCoordinates"][:]
+
+                        src_srs = osr.SpatialReference()
+                        src_srs.ImportFromEPSG(4326)
+                        src_srs.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
+
+                        dst_srs = osr.SpatialReference()
+                        dst_srs.ImportFromEPSG(epsg)
+                        dst_srs.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
+
+                        g_copy = ogr.CreateGeometryFromWkt(aoi_wkt)
+                        g_copy.Transform(osr.CoordinateTransformation(src_srs, dst_srs))
+                        min_x, max_x, min_y, max_y = g_copy.GetEnvelope()
+
+                        if (
+                            max_x < float(x_coords.min())
+                            or min_x > float(x_coords.max())
+                            or max_y < float(y_coords.min())
+                            or min_y > float(y_coords.max())
+                        ):
+                            continue
+            except OSError as e:
+                print(f"[WARNING - CORRUPT/TRUNCATED HDF5 SKIPPED] {f.name}: {e}")
+                continue
+
+        parts = f.name.split("_")
+        records.append({
+            "Dates": acq_dt,
+            "Date_Str": acq_dt.strftime("%Y-%m-%d"),
+            "Track": parts[5] if len(parts) > 5 else "NA",
+            "Direction": parts[6] if len(parts) > 6 else "NA",
+            "Frame": parts[7] if len(parts) > 7 else "NA",
+            "EPSG": epsg,
+            "Size_GB": round(f.stat().st_size / 1e9, 2),
+            "Filename": f.name,
+            "PATH": str(f),
+        })
+
+    df = pd.DataFrame(records)
+    if not df.empty:
+        df = df.sort_values("Dates").reset_index(drop=True)
     return df
 
 
-# ==============================================================================
-# 2. GDAL GEOCODING CHECK (ILLUSTRATING RAW HDF5 SUBDATASET BEHAVIOR)
-# ==============================================================================
-
 def inspect_gcov_with_gdal(h5_path: str | Path, pol: str = "HHHH") -> dict:
-    """
-    Attempt to open a NISAR GCOV subdataset directly with GDAL to demonstrate
-    why preprocessing is required: either GDAL lacks the HDF5 driver plugin or
-    the raw HDF5 raster array has no attached CRS/GeoTransform without explicitly
-    reading xCoordinates, yCoordinates, and projection from the HDF5 grid group.
-    """
+    """Inspect raw HDF5 GCOV subdataset via GDAL to demonstrate missing CRS/GeoTransform."""
     h5_path = Path(h5_path).resolve()
     if not h5_path.exists():
-        raise FileNotFoundError(f"HDF5 file not found on disk: {h5_path}")
+        raise FileNotFoundError(f"HDF5 file not found: {h5_path}")
 
     subdataset_uri = f'HDF5:"{h5_path}":/science/LSAR/GCOV/grids/frequencyA/{pol}'
-
     try:
-        # 1. Query exact GDAL subdataset URI from the HDF5 container
         root_ds = gdal.Open(str(h5_path), gdal.GA_ReadOnly)
         if root_ds is not None:
             for uri, _desc in root_ds.GetSubDatasets():
@@ -92,7 +202,6 @@ def inspect_gcov_with_gdal(h5_path: str | Path, pol: str = "HHHH") -> dict:
                     break
             root_ds = None
 
-        # 2. Open the subdataset to inspect projection and geotransform
         ds = gdal.Open(subdataset_uri, gdal.GA_ReadOnly)
         proj = ds.GetProjection()
         gt = ds.GetGeoTransform(can_return_null=True)
@@ -100,190 +209,223 @@ def inspect_gcov_with_gdal(h5_path: str | Path, pol: str = "HHHH") -> dict:
         ds = None
 
         return {
+            "granule": h5_path.name,
             "subdataset": subdataset_uri,
-            "shape": shape,
+            "raster_shape_yx": shape,
             "projection_wkt": proj if proj else "NONE (Empty Projection)",
             "geotransform": gt if gt is not None else "NONE (No GeoTransform)",
             "is_geocoded_by_default": bool(proj) and (gt is not None),
         }
-
     except RuntimeError as e:
-        # Graceful fallback when GDAL HDF5 plugin (libgdal-hdf5) is not installed
-        with h5py.File(h5_path, "r") as f:
-            arr = f["science"]["LSAR"]["GCOV"]["grids"]["frequencyA"][pol]
+        with h5py.File(h5_path, "r") as hf:
+            arr = hf["science"]["LSAR"]["GCOV"]["grids"]["frequencyA"][pol]
             return {
+                "granule": h5_path.name,
                 "subdataset": subdataset_uri,
-                "shape": arr.shape,
-                "gdal_status": "GDAL cannot open raw .h5 directly (install libgdal-hdf5 or preprocess via h5py)",
+                "raster_shape_yx": arr.shape,
                 "projection_wkt": "NONE (Not exposed to GDAL)",
                 "geotransform": "NONE (Not exposed to GDAL)",
                 "is_geocoded_by_default": False,
-                "gdal_error": str(e),
+                "gdal_note": str(e),
             }
 
-# ==============================================================================
-# 3. PREPROCESSING: GEOCODING, QUALITY MASKING, & AOI CLIPPING
-# ==============================================================================
 
+def inspect_geotiff_with_gdal(tif_path: str | Path) -> dict:
+    """Verify via GDAL that the preprocessed GeoTIFF now carries full CRS & GeoTransform."""
+    tif_path = Path(tif_path).resolve()
+    ds = gdal.Open(str(tif_path), gdal.GA_ReadOnly)
+    proj = ds.GetProjection()
+    gt = ds.GetGeoTransform(can_return_null=True)
+    shape = (ds.RasterYSize, ds.RasterXSize)
+    srs = osr.SpatialReference(wkt=proj) if proj else None
+    epsg = srs.GetAuthorityCode(None) if srs else None
+    ds = None
+
+    return {
+        "file": tif_path.name,
+        "raster_shape_yx": shape,
+        "epsg": f"EPSG:{epsg}" if epsg else "NONE",
+        "projection_wkt_preview": (proj[:75] + "...") if proj else "NONE",
+        "geotransform": gt,
+        "is_geocoded": bool(proj) and (gt is not None),
+    }
+
+
+# ---------------------------------------------------------------------------
+# 3. Windowed HDF5 Clipping, Geocoding & 10 m WGS84 Grid Alignment
+# ---------------------------------------------------------------------------
 
 def clip_and_geocode_gcov(
     h5_path: str | Path,
     aoi_wkt: str,
     out_dir: str | Path,
     pols: tuple[str, ...] = ("HHHH", "HVHV"),
+    min_aoi_coverage: float = 0.995,
     overwrite: bool = False,
 ) -> dict[str, Path]:
     """
-    Read geolocation arrays (xCoordinates, yCoordinates, projection) from a NISAR GCOV .h5 file,
-    subset to the provided WKT AOI (EPSG:4326), apply valid-pixel quality masks
-    (mask > 0, numberOfLooks > 0, gamma0 > 0), and export geocoded GeoTIFFs (linear gamma0).
+    Clip a NISAR L2 GCOV HDF5 granule to the AOI bounding box (with a 500 m UTM
+    buffer to avoid corner NaNs during WGS84 reprojection), attach explicit UTM
+    CRS and GeoTransform metadata, reject scenes with < `min_aoi_coverage` valid
+    pixels, and save clipped GeoTIFFs inside `out_dir`.
     """
-    h5_path = Path(h5_path)
-    out_dir = Path(out_dir)
+    h5_path = Path(h5_path).resolve()
+    out_dir = Path(out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    aoi_geom = wkt.loads(aoi_wkt)
-    saved_files = {}
+    try:
+        hf = h5py.File(h5_path, "r")
+    except OSError as e:
+        print(f"[SKIP - CORRUPT/TRUNCATED] {h5_path.name}: {e}")
+        return {}
 
-    with h5py.File(h5_path, "r") as f:
-        root_key = list(f.keys())[0]  # Typically 'science'
-        grid = f[root_key]["LSAR"]["GCOV"]["grids"]["frequencyA"]
+    outputs: dict[str, Path] = {}
+    with hf:
+        grid_grp = hf["science"]["LSAR"]["GCOV"]["grids"]["frequencyA"]
+        epsg = int(grid_grp["projection"][()])
+        x_coords = grid_grp["xCoordinates"][:]
+        y_coords = grid_grp["yCoordinates"][:]
 
-        # Extract geolocation metadata stored as separate datasets in GCOV
-        ds_x = grid["xCoordinates"][()]
-        ds_y = grid["yCoordinates"][()]
-        ds_epsg = int(grid["projection"][()])
+        dx = float(x_coords[1] - x_coords[0])
+        dy = float(y_coords[1] - y_coords[0])
 
-        height, width = len(ds_y), len(ds_x)
-        dx = float(np.median(np.diff(ds_x)))
-        dy = float(np.median(np.diff(ds_y)))
+        aoi_geom = ogr.CreateGeometryFromWkt(aoi_wkt)
+        src_srs = osr.SpatialReference()
+        src_srs.ImportFromEPSG(4326)
+        src_srs.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
 
-        # Construct Affine GeoTransform (pixel center to top-left corner shift)
-        full_transform = rasterio.Affine(
-            dx, 0.0, ds_x[0] - dx / 2.0, 0.0, dy, ds_y[0] - dy / 2.0
-        )
-        raster_bounds = rasterio.transform.array_bounds(height, width, full_transform)
-        r_left, r_bottom, r_right, r_top = raster_bounds
+        dst_srs = osr.SpatialReference()
+        dst_srs.ImportFromEPSG(epsg)
+        dst_srs.SetAxisMappingStrategy(osr.OAMS_TRADITIONAL_GIS_ORDER)
 
-        # Reproject AOI from WGS84 (EPSG:4326) to the GCOV UTM/Projected CRS
-        transformer = Transformer.from_crs(
-            "EPSG:4326", f"EPSG:{ds_epsg}", always_xy=True
-        )
-        aoi_proj = shapely_transform(transformer.transform, aoi_geom)
-        a_left, a_bottom, a_right, a_top = aoi_proj.bounds
+        aoi_geom.Transform(osr.CoordinateTransformation(src_srs, dst_srs))
+        min_x, max_x, min_y, max_y = aoi_geom.GetEnvelope()
 
-        # Check spatial overlap
+        pad_m = 500.0
+        min_x_pad, max_x_pad = min_x - pad_m, max_x + pad_m
+        min_y_pad, max_y_pad = min_y - pad_m, max_y + pad_m
+
         if (
-            a_right <= r_left
-            or a_left >= r_right
-            or a_top <= r_bottom
-            or a_bottom >= r_top
+            max_x < float(x_coords.min())
+            or min_x > float(x_coords.max())
+            or max_y < float(y_coords.min())
+            or min_y > float(y_coords.max())
         ):
-            print(f"[SKIP] AOI does not overlap {h5_path.name}")
             return {}
 
-        # Compute pixel window indices
-        x_min, x_max = max(a_left, r_left), min(a_right, r_right)
-        y_min, y_max = max(a_bottom, r_bottom), min(a_top, r_top)
+        x_origin = float(x_coords[0] - dx / 2.0)
+        y_origin = float(y_coords[0] - dy / 2.0)
 
-        col_start = max(0, min(int(np.floor((x_min - r_left) / abs(dx))), width))
-        col_stop = max(0, min(int(np.ceil((x_max - r_left) / abs(dx))), width))
-        row_start = max(0, min(int(np.floor((r_top - y_max) / abs(dy))), height))
-        row_stop = max(0, min(int(np.ceil((r_top - y_min) / abs(dy))), height))
+        col_start = max(0, int(np.floor((min_x_pad - x_origin) / dx)))
+        col_stop = min(len(x_coords), int(np.ceil((max_x_pad - x_origin) / dx)))
 
-        win_w = col_stop - col_start
-        win_h = row_stop - row_start
-        if win_w <= 0 or win_h <= 0:
-            print(f"[SKIP] Empty pixel window for {h5_path.name}")
+        r1 = int(np.floor((max_y_pad - y_origin) / dy))
+        r2 = int(np.ceil((min_y_pad - y_origin) / dy))
+        row_start = max(0, min(r1, r2))
+        row_stop = min(len(y_coords), max(r1, r2))
+
+        if col_stop <= col_start or row_stop <= row_start:
             return {}
 
-        win = Window(col_start, row_start, win_w, win_h)
-        clipped_transform = window_transform(win, full_transform)
+        clipped_min_x = x_origin + col_start * dx
+        clipped_max_x = x_origin + col_stop * dx
+        clipped_max_y = y_origin + row_start * dy
+        clipped_min_y = y_origin + row_stop * dy
 
-        out_meta = {
-            "driver": "GTiff",
-            "dtype": "float32",
-            "nodata": np.nan,
-            "width": win_w,
-            "height": win_h,
-            "count": 1,
-            "crs": rasterio.CRS.from_epsg(ds_epsg),
-            "transform": clipped_transform,
-            "compress": "LZW",
-        }
+        overlap_x = max(0.0, min(max_x, clipped_max_x) - max(min_x, clipped_min_x))
+        overlap_y = max(0.0, min(max_y, clipped_max_y) - max(min_y, clipped_min_y))
+        env_cov = (overlap_x * overlap_y) / max(1e-6, (max_x - min_x) * (max_y - min_y))
+        if env_cov < min_aoi_coverage:
+            print(f"[SKIP - PARTIAL AOI ENVELOPE ({env_cov*100:.1f}%)] {h5_path.name}")
+            return {}
 
-        # Read ancillary quality layers once for the AOI window
-        mask_arr = grid["mask"][row_start:row_stop, col_start:col_stop]
-        nlooks_arr = grid["numberOfLooks"][row_start:row_stop, col_start:col_stop]
+        sub_x0 = float(x_coords[col_start] - dx / 2.0)
+        sub_y0 = float(y_coords[row_start] - dy / 2.0)
+        affine = Affine(dx, 0.0, sub_x0, 0.0, dy, sub_y0)
 
         for pol in pols:
-            if pol not in grid:
-                print(f"[WARN] Polarization {pol} not found in {h5_path.name}")
+            if pol not in grid_grp:
                 continue
 
-            out_tif = out_dir / f"{h5_path.stem}_{pol}_CLIPPED.tif"
+            out_tif = out_dir / f"{h5_path.stem}_{pol}.tif"
             if out_tif.exists() and not overwrite:
-                saved_files[pol] = out_tif
+                with rasterio.open(out_tif) as chk:
+                    arr_chk = chk.read(1)
+                    valid_cov = float(np.mean(np.isfinite(arr_chk) & (arr_chk > 0)))
+                if valid_cov < min_aoi_coverage:
+                    print(f"[SKIP - CACHED PARTIAL COVERAGE ({valid_cov*100:.1f}%)] {out_tif.name}")
+                    return {}
+                outputs[pol] = out_tif
                 continue
 
-            gamma0 = grid[pol][row_start:row_stop, col_start:col_stop].astype(
-                np.float32
-            )
-            valid = (
-                (mask_arr > 0)
-                & np.isfinite(gamma0)
-                & np.isfinite(nlooks_arr)
-                & (nlooks_arr > 0)
-                & (gamma0 > 0)
-            )
-            gamma0[~valid] = np.nan
+            sub_arr = grid_grp[pol][row_start:row_stop, col_start:col_stop].astype("float32")
+            sub_arr[~np.isfinite(sub_arr) | (sub_arr <= 0)] = np.nan
 
-            with rasterio.open(out_tif, "w", **out_meta) as dst:
-                dst.write(gamma0, 1)
+            valid_cov = float(np.mean(np.isfinite(sub_arr)))
+            if valid_cov < min_aoi_coverage:
+                print(f"[SKIP - SWATH EDGE ({valid_cov*100:.1f}% valid)] {h5_path.name} ({pol})")
+                return {}
 
-            saved_files[pol] = out_tif
+            profile = {
+                "driver": "GTiff",
+                "height": sub_arr.shape[0],
+                "width": sub_arr.shape[1],
+                "count": 1,
+                "dtype": "float32",
+                "crs": f"EPSG:{epsg}",
+                "transform": affine,
+                "nodata": np.nan,
+                "compress": "LZW",
+            }
+            with rasterio.open(out_tif, "w", **profile) as dst:
+                dst.write(sub_arr, 1)
 
-    return saved_files
+            outputs[pol] = out_tif
+
+    return outputs
 
 
-def align_rasters_to_grid(
+def align_rasters_to_wgs84_aoi(
     tif_paths: list[Path],
-    target_res: float = 100.0,
+    aoi_wkt: str,
+    target_res_m: float = 10.0,
     out_dir: str | Path | None = None,
 ) -> list[Path]:
     """
-    Align and resample a stack of clipped GeoTIFFs to a common reference grid
-    (using the first valid raster's extent and CRS at `target_res` meters) so all
-    time steps share identical array dimensions and pixel coordinates.
+    Reproject and resample all clipped UTM GeoTIFFs onto a unified 10 m WGS84
+    (EPSG:4326) target grid defined strictly by `aoi_wkt`.
     """
     if not tif_paths:
         return []
 
-    out_dir = (
-        Path(out_dir)
-        if out_dir
-        else tif_paths[0].parent / f"aligned_{int(target_res)}m"
-    )
+    aoi_geom = ogr.CreateGeometryFromWkt(aoi_wkt)
+    lon_min, lon_max, lat_min, lat_max = aoi_geom.GetEnvelope()
+    lat_center = 0.5 * (lat_min + lat_max)
+
+    deg_per_m_lat = 1.0 / 111320.0
+    deg_per_m_lon = 1.0 / (111320.0 * np.cos(np.deg2rad(lat_center)))
+    res_lat = target_res_m * deg_per_m_lat
+    res_lon = target_res_m * deg_per_m_lon
+
+    width = max(1, int(np.round((lon_max - lon_min) / res_lon)))
+    height = max(1, int(np.round((lat_max - lat_min) / res_lat)))
+    dst_transform = Affine(res_lon, 0.0, lon_min, 0.0, -res_lat, lat_max)
+    dst_crs = "EPSG:4326"
+
+    if out_dir is None:
+        out_dir = Path(tif_paths[0]).parent / f"aligned_wgs84_{int(target_res_m)}m"
+    else:
+        out_dir = Path(out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # Define common grid from first raster
-    with rasterio.open(tif_paths[0]) as ref:
-        dst_crs = ref.crs
-        left, bottom, right, top = ref.bounds
-        dst_width = max(1, int(np.ceil((right - left) / target_res)))
-        dst_height = max(1, int(np.ceil((top - bottom) / target_res)))
-        dst_transform = rasterio.Affine(target_res, 0.0, left, 0.0, -target_res, top)
+    aligned_paths: list[Path] = []
+    for p in tif_paths:
+        p = Path(p)
+        out_p = out_dir / f"{p.stem}_wgs84_{int(target_res_m)}m.tif"
 
-    aligned_paths = []
-    for src_path in tif_paths:
-        dst_path = out_dir / f"{src_path.stem}_{int(target_res)}m.tif"
-        if dst_path.exists():
-            aligned_paths.append(dst_path)
-            continue
-
-        with rasterio.open(src_path) as src:
-            src_data = src.read(1)
-            dst_data = np.full((dst_height, dst_width), np.nan, dtype=np.float32)
+        with rasterio.open(p) as src:
+            src_data = src.read(1).astype("float32")
+            dst_data = np.full((height, width), np.nan, dtype="float32")
 
             reproject(
                 source=src_data,
@@ -292,358 +434,316 @@ def align_rasters_to_grid(
                 src_crs=src.crs,
                 dst_transform=dst_transform,
                 dst_crs=dst_crs,
-                resampling=Resampling.average,
                 src_nodata=np.nan,
                 dst_nodata=np.nan,
+                resampling=Resampling.bilinear,
             )
 
-            profile = src.profile.copy()
-            profile.update(
-                {
-                    "width": dst_width,
-                    "height": dst_height,
-                    "transform": dst_transform,
-                    "crs": dst_crs,
-                    "nodata": np.nan,
-                    "compress": "LZW",
-                }
-            )
-            with rasterio.open(dst_path, "w", **profile) as dst:
+            profile = {
+                "driver": "GTiff",
+                "height": height,
+                "width": width,
+                "count": 1,
+                "dtype": "float32",
+                "crs": dst_crs,
+                "transform": dst_transform,
+                "nodata": np.nan,
+                "compress": "LZW",
+            }
+            with rasterio.open(out_p, "w", **profile) as dst:
                 dst.write(dst_data, 1)
 
-        aligned_paths.append(dst_path)
+        aligned_paths.append(out_p)
 
     return aligned_paths
 
 
-# ==============================================================================
-# 4. BACKSCATTER CONVERSION & TIME-SERIES EXTRACTION
-# ==============================================================================
+# ---------------------------------------------------------------------------
+# 4. Domain Algorithms: DpRVI (Crops), Otsu (Floods), CVA (Deforestation)
+# ---------------------------------------------------------------------------
 
+def compute_otsu_threshold_db(img_db: np.ndarray, nbins: int = 256) -> float:
+    """
+    Compute optimal Otsu bimodal threshold (in dB) separating low-backscatter
+    specular open water from surrounding land without extra dependencies.
+    """
+    vals = img_db[np.isfinite(img_db)]
+    if vals.size < 10:
+        return float(np.nan)
 
-def linear_to_db(gamma0_linear: np.ndarray) -> np.ndarray:
-    """Convert linear gamma0 backscatter to decibels (dB)."""
-    with np.errstate(divide="ignore", invalid="ignore"):
-        db = 10.0 * np.log10(gamma0_linear)
-        db[~np.isfinite(db)] = np.nan
-    return db
+    # Clip extreme 0.5% tails so speckle outliers do not skew histogram bins
+    lo, hi = np.percentile(vals, [0.5, 99.5])
+    if hi <= lo:
+        return float(lo)
+
+    hist, bin_edges = np.histogram(vals, bins=nbins, range=(lo, hi))
+    bin_centers = 0.5 * (bin_edges[:-1] + bin_edges[1:])
+
+    weight1 = np.cumsum(hist).astype("float64")
+    weight2 = np.cumsum(hist[::-1])[::-1].astype("float64")
+
+    mean1 = np.cumsum(hist * bin_centers) / np.maximum(weight1, 1e-12)
+    mean2 = (np.cumsum((hist * bin_centers)[::-1]) / np.maximum(weight2[::-1], 1e-12))[::-1]
+
+    # Maximize between-class variance: w1 * w2 * (mu1 - mu2)^2
+    between_var = weight1[:-1] * weight2[1:] * (mean1[:-1] - mean2[1:]) ** 2
+    idx_max = int(np.argmax(between_var))
+    return float(bin_centers[idx_max])
 
 
 def build_time_series_cube(
     dates: list[datetime],
     hh_paths: list[Path],
     hv_paths: list[Path],
+    target_res_m: float = 10.0,
+    min_aoi_coverage: float = 0.995,
+    otsu_pol: str = "HH",
 ) -> dict:
     """
-    Load aligned HH and HV GeoTIFF stacks into 3D arrays (time, y, x) in dB,
-    compute cross-pol ratio (HV/HH in dB) and Radar Vegetation Index (RVI),
-    and return spatial summary statistics per acquisition date.
+    Build a 10 m 3D (Time, Lat, Lon) WGS84 cube and compute all three application
+    products across the full stack:
+      1. DpRVI (Crops): 4 * HV_lin / (HH_lin + HV_lin)
+      2. Otsu Flood Mask (Floods): Automatic histogram threshold on HH (or HV) dB
+      3. Change Vector Analysis (Deforestation): Magnitude ||dV|| and angle theta
+         relative to the first acquisition (baseline t0).
     """
-    hh_stack, hv_stack = [], []
-    ref_transform, ref_crs, ref_bounds = None, None, None
+    records = sorted(zip(dates, hh_paths, hv_paths), key=lambda x: x[0])
 
-    for hh_p, hv_p in zip(hh_paths, hv_paths):
+    kept_dates, kept_hh_paths, kept_hv_paths = [], [], []
+    hh_stack, hv_stack, stats_rows = [], [], []
+    seen_day_strings = set()
+
+    pixel_area_km2 = (target_res_m * target_res_m) / 1e6
+
+    for dt, hh_p, hv_p in records:
+        day_key = pd.to_datetime(dt).strftime("%Y-%m-%d")
+
         with rasterio.open(hh_p) as src_hh, rasterio.open(hv_p) as src_hv:
-            if ref_transform is None:
-                ref_transform = src_hh.transform
-                ref_crs = src_hh.crs
-                ref_bounds = src_hh.bounds
-            hh_lin = src_hh.read(1)
-            hv_lin = src_hv.read(1)
+            hh_lin = src_hh.read(1).astype("float32")
+            hv_lin = src_hv.read(1).astype("float32")
+            bounds = src_hh.bounds
+            transform = src_hh.transform
+            crs = src_hh.crs
 
-            hh_stack.append(linear_to_db(hh_lin))
-            hv_stack.append(linear_to_db(hv_lin))
+        valid_mask = np.isfinite(hh_lin) & (hh_lin > 0) & np.isfinite(hv_lin) & (hv_lin > 0)
+        valid_frac = float(np.mean(valid_mask))
 
-    hh_cube = np.stack(hh_stack, axis=0)  # (T, H, W)
-    hv_cube = np.stack(hv_stack, axis=0)  # (T, H, W)
-    ratio_cube = hv_cube - hh_cube  # HV/HH ratio in dB
+        if valid_frac < min_aoi_coverage:
+            print(f"[EXCLUDED] {day_key} ({hh_p.name}): AOI coverage = {valid_frac*100:.1f}% (< {min_aoi_coverage*100:.1f}%)")
+            continue
 
-    # Dual-pol Radar Vegetation Index (RVI = 4 * HV / (HH + HV) in linear units)
+        if day_key in seen_day_strings:
+            print(f"[SKIP DUPLICATE FRAME] {day_key} ({hh_p.name}): already retained 100% scene for this date")
+            continue
+
+        hh_lin = np.where(valid_mask, hh_lin, np.nan)
+        hv_lin = np.where(valid_mask, hv_lin, np.nan)
+
+        hh_db = 10.0 * np.log10(hh_lin)
+        hv_db = 10.0 * np.log10(hv_lin)
+        ratio_db = hv_db - hh_db
+        dprvi = (4.0 * hv_lin) / (hh_lin + hv_lin)
+
+        # Otsu flood thresholding on selected polarization (HH is optimal for specular open water)
+        ref_db = hh_db if otsu_pol.upper() == "HH" else hv_db
+        otsu_thr_db = compute_otsu_threshold_db(ref_db)
+        water_mask = np.where(np.isfinite(ref_db), (ref_db < otsu_thr_db).astype("float32"), np.nan)
+        flood_pct = float(np.nanmean(water_mask) * 100.0)
+        flood_area_km2 = float(np.nansum(water_mask) * pixel_area_km2)
+
+        kept_dates.append(pd.to_datetime(dt))
+        kept_hh_paths.append(Path(hh_p))
+        kept_hv_paths.append(Path(hv_p))
+        hh_stack.append(hh_db)
+        hv_stack.append(hv_db)
+        seen_day_strings.add(day_key)
+
+        stats_rows.append({
+            "Date": pd.to_datetime(dt),
+            "HH_mean_dB": float(np.nanmean(hh_db)),
+            "HH_std_dB": float(np.nanstd(hh_db)),
+            "HV_mean_dB": float(np.nanmean(hv_db)),
+            "HV_std_dB": float(np.nanstd(hv_db)),
+            "HV_HH_ratio_dB": float(np.nanmean(ratio_db)),
+            "DpRVI_mean": float(np.nanmean(dprvi)),
+            "DpRVI_std": float(np.nanstd(dprvi)),
+            "Otsu_Thresh_dB": otsu_thr_db,
+            "Flood_Water_Pct": flood_pct,
+            "Flood_Water_km2": flood_area_km2,
+            "Valid_Pct": valid_frac * 100.0,
+        })
+
+    if not hh_stack:
+        raise ValueError("No acquisitions met the 100% AOI coverage threshold.")
+
+    hh_cube = np.stack(hh_stack, axis=0)
+    hv_cube = np.stack(hv_stack, axis=0)
+    ratio_cube = hv_cube - hh_cube
+
     hh_lin_cube = np.power(10.0, hh_cube / 10.0)
     hv_lin_cube = np.power(10.0, hv_cube / 10.0)
-    rvi_cube = (4.0 * hv_lin_cube) / (hh_lin_cube + hv_lin_cube)
+    dprvi_cube = (4.0 * hv_lin_cube) / (hh_lin_cube + hv_lin_cube)
 
-    stats_df = (
-        pd.DataFrame(
-            {
-                "Date": pd.to_datetime(dates),
-                "HH_mean_dB": np.nanmean(hh_cube, axis=(1, 2)),
-                "HH_std_dB": np.nanstd(hh_cube, axis=(1, 2)),
-                "HV_mean_dB": np.nanmean(hv_cube, axis=(1, 2)),
-                "HV_std_dB": np.nanstd(hv_cube, axis=(1, 2)),
-                "HV_HH_ratio_dB": np.nanmean(ratio_cube, axis=(1, 2)),
-                "RVI_mean": np.nanmean(rvi_cube, axis=(1, 2)),
-            }
-        )
-        .sort_values("Date")
-        .reset_index(drop=True)
+    # Otsu flood mask cube
+    otsu_masks = []
+    for t in range(hh_cube.shape[0]):
+        ref_slice = hh_cube[t] if otsu_pol.upper() == "HH" else hv_cube[t]
+        thr = stats_rows[t]["Otsu_Thresh_dB"]
+        otsu_masks.append(np.where(np.isfinite(ref_slice), (ref_slice < thr).astype("float32"), np.nan))
+    otsu_mask_cube = np.stack(otsu_masks, axis=0)
+
+    # Change Vector Analysis (CVA) relative to baseline t0 (idx = 0)
+    d_hh_cube = hh_cube - hh_cube[0:1]
+    d_hv_cube = hv_cube - hv_cube[0:1]
+    cva_mag_cube = np.sqrt(d_hh_cube ** 2 + d_hv_cube ** 2)
+    cva_angle_cube = np.rad2deg(np.arctan2(d_hv_cube, d_hh_cube))
+
+    # Deforestation indicator: both HH & HV decrease (-180 < angle < -90) and magnitude > (mean + 1.5*std)
+    # Threshold calibrated from the final scene's magnitude distribution
+    final_mag = cva_mag_cube[-1]
+    cva_mag_thr = float(np.nanmean(final_mag) + 1.5 * np.nanstd(final_mag))
+    deforest_mask_cube = np.where(
+        np.isfinite(cva_mag_cube),
+        ((cva_mag_cube > cva_mag_thr) & (d_hh_cube < 0.0) & (d_hv_cube < 0.0)).astype("float32"),
+        np.nan,
     )
 
+    stats_df = pd.DataFrame(stats_rows)
+    stats_df["CVA_Mag_mean_dB"] = [float(np.nanmean(cva_mag_cube[t])) for t in range(hh_cube.shape[0])]
+    stats_df["CVA_Angle_mean_deg"] = [float(np.nanmean(cva_angle_cube[t])) for t in range(hh_cube.shape[0])]
+    stats_df["Deforest_Alert_Pct"] = [float(np.nanmean(deforest_mask_cube[t]) * 100.0) for t in range(hh_cube.shape[0])]
+    stats_df["Deforest_Alert_km2"] = [float(np.nansum(deforest_mask_cube[t]) * pixel_area_km2) for t in range(hh_cube.shape[0])]
+
     return {
-        "dates": pd.to_datetime(dates),
+        "dates": kept_dates,
         "hh_db": hh_cube,
         "hv_db": hv_cube,
         "ratio_db": ratio_cube,
-        "rvi": rvi_cube,
+        "dprvi": dprvi_cube,
+        "otsu_mask": otsu_mask_cube,
+        "otsu_pol": otsu_pol.upper(),
+        "cva_mag": cva_mag_cube,
+        "cva_angle": cva_angle_cube,
+        "cva_mag_threshold": cva_mag_thr,
+        "deforest_mask": deforest_mask_cube,
         "stats": stats_df,
-        "transform": ref_transform,
-        "crs": ref_crs,
-        "bounds": ref_bounds,
+        "bounds": bounds,
+        "transform": transform,
+        "crs": crs,
+        "aligned_hh_paths": kept_hh_paths,
+        "aligned_hv_paths": kept_hv_paths,
     }
 
 
-# ==============================================================================
-# 5. VISUALIZATION FUNCTIONS FOR WORKSHOP & COOKBOOK
-# ==============================================================================
+# ---------------------------------------------------------------------------
+# 5. Portable VRT & Multi-Band Stack Export
+# ---------------------------------------------------------------------------
 
-
-def plot_backscatter_timeseries(
-    stats_df: pd.DataFrame, site_name: str, application: str
-):
-    """Plot AOI-averaged HH, HV, and HV/HH ratio time series with +/- 1 SD shading."""
-    fig, axes = plt.subplots(
-        2, 1, figsize=(11, 7), sharex=True, gridspec_kw={"height_ratios": [2, 1]}
-    )
-
-    # Top panel: HH and HV backscatter (dB)
-    ax1 = axes[0]
-    ax1.plot(
-        stats_df["Date"],
-        stats_df["HH_mean_dB"],
-        "o-",
-        color="#1f77b4",
-        lw=2,
-        label="HH Backscatter (dB)",
-    )
-    ax1.fill_between(
-        stats_df["Date"],
-        stats_df["HH_mean_dB"] - stats_df["HH_std_dB"],
-        stats_df["HH_mean_dB"] + stats_df["HH_std_dB"],
-        color="#1f77b4",
-        alpha=0.15,
-    )
-
-    ax1.plot(
-        stats_df["Date"],
-        stats_df["HV_mean_dB"],
-        "s-",
-        color="#2ca02c",
-        lw=2,
-        label="HV Backscatter (dB)",
-    )
-    ax1.fill_between(
-        stats_df["Date"],
-        stats_df["HV_mean_dB"] - stats_df["HV_std_dB"],
-        stats_df["HV_mean_dB"] + stats_df["HV_std_dB"],
-        color="#2ca02c",
-        alpha=0.15,
-    )
-    ax1.set_ylabel("Gamma0 Backscatter (dB)", fontsize=11)
-    ax1.set_title(
-        f"NISAR L-Band Time Series — {site_name} ({application})",
-        fontsize=13,
-        fontweight="bold",
-    )
-    ax1.grid(True, linestyle="--", alpha=0.4)
-    ax1.legend(loc="best")
-
-    # Bottom panel: Cross-pol ratio (HV - HH in dB) & RVI
-    ax2 = axes[1]
-    ax2.plot(
-        stats_df["Date"],
-        stats_df["HV_HH_ratio_dB"],
-        "^-",
-        color="#d62728",
-        lw=1.8,
-        label="HV/HH Ratio (dB)",
-    )
-    ax2.set_ylabel("HV - HH (dB)", color="#d62728", fontsize=11)
-    ax2.tick_params(axis="y", labelcolor="#d62728")
-    ax2.grid(True, linestyle="--", alpha=0.4)
-
-    ax2_twin = ax2.twinx()
-    ax2_twin.plot(
-        stats_df["Date"],
-        stats_df["RVI_mean"],
-        "d--",
-        color="#9467bd",
-        lw=1.5,
-        label="Dual-Pol RVI",
-    )
-    ax2_twin.set_ylabel("Radar Vegetation Index (RVI)", color="#9467bd", fontsize=11)
-    ax2_twin.tick_params(axis="y", labelcolor="#9467bd")
-
-    ax2.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m-%d"))
-    fig.autofmt_xdate()
-    plt.tight_layout()
-    plt.show()
-
-
-def plot_spatial_change_maps(
-    cube_dict: dict, idx_before: int = 0, idx_after: int = -1, pol: str = "hv_db"
-):
-    """Compare Before vs. After spatial maps and compute dB difference (After - Before)."""
-    cube = cube_dict[pol]
-    dates = cube_dict["dates"]
-    bounds = cube_dict["bounds"]  # (left, bottom, right, top)
-    extent = [bounds.left, bounds.right, bounds.bottom, bounds.top]
-
-    img_before = cube[idx_before]
-    img_after = cube[idx_after]
-    diff_img = img_after - img_before
-
-    vmin, vmax = np.nanpercentile(cube, [2, 98])
-    label = "HV (dB)" if pol == "hv_db" else "HH (dB)"
-
-    fig, axes = plt.subplots(1, 3, figsize=(15, 4.8))
-
-    im0 = axes[0].imshow(
-        img_before, cmap="viridis", vmin=vmin, vmax=vmax, extent=extent
-    )
-    axes[0].set_title(f"Start: {dates[idx_before].strftime('%Y-%m-%d')}\n{label}")
-    plt.colorbar(im0, ax=axes[0], fraction=0.046, pad=0.04)
-
-    im1 = axes[1].imshow(img_after, cmap="viridis", vmin=vmin, vmax=vmax, extent=extent)
-    axes[1].set_title(f"End: {dates[idx_after].strftime('%Y-%m-%d')}\n{label}")
-    plt.colorbar(im1, ax=axes[1], fraction=0.046, pad=0.04)
-
-    im2 = axes[2].imshow(diff_img, cmap="RdBu_r", vmin=-6, vmax=6, extent=extent)
-    axes[2].set_title(f"Change (End - Start)\nDelta {label}")
-    plt.colorbar(im2, ax=axes[2], fraction=0.046, pad=0.04)
-
-    for ax in axes:
-        ax.set_xlabel("Easting (m)")
-    axes[0].set_ylabel("Northing (m)")
-
-    plt.tight_layout()
-    plt.show()
-
-
-def plot_false_color_composite(
-    cube_dict: dict, idx_t1: int = 0, idx_t2: int = -1, pol: str = "hv_db"
-):
-    """
-    Create a multi-temporal RGB change composite:
-      - Red:   Time 1 (Before)
-      - Green: Time 2 (After)
-      - Blue:  Time 2 (After)
-    Cyan highlights backscatter increase; Red highlights backscatter drop (e.g., flood/deforestation).
-    """
-    cube = cube_dict[pol]
-    dates = cube_dict["dates"]
-    bounds = cube_dict["bounds"]
-    extent = [bounds.left, bounds.right, bounds.bottom, bounds.top]
-
-    vmin, vmax = np.nanpercentile(cube, [2, 98])
-    b1 = np.clip((cube[idx_t1] - vmin) / (vmax - vmin), 0, 1)
-    b2 = np.clip((cube[idx_t2] - vmin) / (vmax - vmin), 0, 1)
-
-    rgb = np.dstack([b1, b2, b2])
-    rgb = np.nan_to_num(rgb, nan=0.0)
-
-    fig, ax = plt.subplots(figsize=(6.5, 6))
-    ax.imshow(rgb, extent=extent)
-    ax.set_title(
-        f"Multi-Temporal RGB Composite ({pol.upper()})\n"
-        f"R: {dates[idx_t1].strftime('%Y-%m-%d')} | G,B: {dates[idx_t2].strftime('%Y-%m-%d')}",
-        fontsize=11,
-        fontweight="bold",
-    )
-    ax.set_xlabel("Easting (m)")
-    ax.set_ylabel("Northing (m)")
-    plt.tight_layout()
-    plt.show()
-
-# ==============================================================================
-# 4. BACKSCATTER CONVERSION & TIME-SERIES EXTRACTION
-# ==============================================================================
-
-def linear_to_db(gamma0_linear: np.ndarray) -> np.ndarray:
-    """Convert linear gamma0 backscatter to decibels (dB)."""
-    with np.errstate(divide="ignore", invalid="ignore"):
-        db = 10.0 * np.log10(gamma0_linear)
-        db[~np.isfinite(db)] = np.nan
-    return db
-
-
-def build_time_series_cube(
+def export_timeseries_stacks(
+    tif_paths: list[Path],
     dates: list[datetime],
-    hh_paths: list[Path],
-    hv_paths: list[Path],
-) -> dict:
+    vrt_dir: str | Path,
+    multiband_dir: str | Path,
+    stack_prefix: str,
+) -> dict[str, Path]:
     """
-    Load aligned HH and HV GeoTIFF stacks into 3D arrays (time, y, x) in dB,
-    compute cross-pol ratio (HV/HH in dB) and Radar Vegetation Index (RVI),
-    and return spatial summary statistics per acquisition date.
+    Export portable GDAL .vrt stack inside `vrt_dir` (relative paths) and a
+    self-contained multi-band GeoTIFF stack inside `multiband_dir`.
     """
-    # Ensure chronological sorting
-    paired = sorted(zip(dates, hh_paths, hv_paths), key=lambda x: x[0])
-    sorted_dates = [p[0] for p in paired]
-    sorted_hh = [p[1] for p in paired]
-    sorted_hv = [p[2] for p in paired]
+    if not tif_paths:
+        raise ValueError("No aligned GeoTIFF paths provided.")
 
-    hh_stack, hv_stack = [], []
-    ref_transform, ref_crs, ref_bounds = None, None, None
+    paired = sorted(zip(dates, tif_paths), key=lambda x: x[0])
+    sorted_dates = [pd.to_datetime(p[0]).strftime("%Y-%m-%d") for p in paired]
+    sorted_paths = [Path(p[1]).resolve() for p in paired]
 
-    for hh_p, hv_p in zip(sorted_hh, sorted_hv):
-        with rasterio.open(hh_p) as src_hh, rasterio.open(hv_p) as src_hv:
-            if ref_transform is None:
-                ref_transform = src_hh.transform
-                ref_crs = src_hh.crs
-                ref_bounds = src_hh.bounds
-            hh_lin = src_hh.read(1)
-            hv_lin = src_hv.read(1)
+    vrt_dir = Path(vrt_dir).resolve()
+    multiband_dir = Path(multiband_dir).resolve()
+    vrt_dir.mkdir(parents=True, exist_ok=True)
+    multiband_dir.mkdir(parents=True, exist_ok=True)
 
-            hh_stack.append(linear_to_db(hh_lin))
-            hv_stack.append(linear_to_db(hv_lin))
+    vrt_path = vrt_dir / f"{stack_prefix}_stack.vrt"
+    vrt_ds = gdal.BuildVRT(
+        str(vrt_path),
+        [str(p) for p in sorted_paths],
+        options=gdal.BuildVRTOptions(separate=True, srcNodata="nan", VRTNodata="nan"),
+    )
+    if vrt_ds is None:
+        raise RuntimeError(f"Failed to create VRT at {vrt_path}")
 
-    hh_cube = np.stack(hh_stack, axis=0)  # (T, H, W)
-    hv_cube = np.stack(hv_stack, axis=0)  # (T, H, W)
-    ratio_cube = hv_cube - hh_cube        # HV/HH ratio in dB
+    for idx, dt_str in enumerate(sorted_dates, start=1):
+        band = vrt_ds.GetRasterBand(idx)
+        band.SetDescription(dt_str)
+        band.SetMetadataItem("ACQUISITION_DATE", dt_str)
+    vrt_ds.FlushCache()
+    vrt_ds = None
 
-    hh_lin_cube = np.power(10.0, hh_cube / 10.0)
-    hv_lin_cube = np.power(10.0, hv_cube / 10.0)
-    rvi_cube = (4.0 * hv_lin_cube) / (hh_lin_cube + hv_lin_cube)
+    multiband_tif = multiband_dir / f"{stack_prefix}_stack.tif"
+    with rasterio.open(sorted_paths[0]) as ref:
+        meta = ref.profile.copy()
+        meta.update(count=len(sorted_paths), compress="LZW")
 
-    valid_counts = np.sum(np.isfinite(hv_cube), axis=(1, 2))
-    total_pixels = hv_cube.shape[1] * hv_cube.shape[2]
+    with rasterio.open(multiband_tif, "w", **meta) as dst:
+        for idx, (dt_str, p) in enumerate(zip(sorted_dates, sorted_paths), start=1):
+            with rasterio.open(p) as src:
+                dst.write(src.read(1), idx)
+            dst.set_band_description(idx, dt_str)
+            dst.update_tags(idx, ACQUISITION_DATE=dt_str)
 
-    stats_df = pd.DataFrame({
-        "Date": pd.to_datetime(sorted_dates),
-        "HH_mean_dB": np.nanmean(hh_cube, axis=(1, 2)),
-        "HH_std_dB": np.nanstd(hh_cube, axis=(1, 2)),
-        "HV_mean_dB": np.nanmean(hv_cube, axis=(1, 2)),
-        "HV_std_dB": np.nanstd(hv_cube, axis=(1, 2)),
-        "HV_HH_ratio_dB": np.nanmean(ratio_cube, axis=(1, 2)),
-        "RVI_mean": np.nanmean(rvi_cube, axis=(1, 2)),
-        "Valid_Pct": np.round(100.0 * valid_counts / max(1, total_pixels), 1),
-    })
+    return {"portable_vrt": vrt_path, "multiband_tif": multiband_tif}
 
-    return {
-        "dates": pd.to_datetime(sorted_dates),
-        "hh_db": hh_cube,
-        "hv_db": hv_cube,
-        "ratio_db": ratio_cube,
-        "rvi": rvi_cube,
-        "stats": stats_df,
-        "transform": ref_transform,
-        "crs": ref_crs,
-        "bounds": ref_bounds,
+
+def export_derived_product_stack(
+    cube_3d: np.ndarray,
+    dates: list[datetime],
+    transform: Affine,
+    crs,
+    out_tif: str | Path,
+) -> Path:
+    """Export any 3D derived cube (DpRVI, Otsu flood mask, CVA magnitude) as a multi-band GeoTIFF."""
+    out_tif = Path(out_tif).resolve()
+    out_tif.parent.mkdir(parents=True, exist_ok=True)
+
+    n_bands, height, width = cube_3d.shape
+    profile = {
+        "driver": "GTiff",
+        "height": height,
+        "width": width,
+        "count": n_bands,
+        "dtype": "float32",
+        "crs": crs,
+        "transform": transform,
+        "nodata": np.nan,
+        "compress": "LZW",
     }
+    with rasterio.open(out_tif, "w", **profile) as dst:
+        for idx, dt in enumerate(dates, start=1):
+            dt_str = pd.to_datetime(dt).strftime("%Y-%m-%d")
+            dst.write(cube_3d[idx - 1].astype("float32"), idx)
+            dst.set_band_description(idx, dt_str)
+            dst.update_tags(idx, ACQUISITION_DATE=dt_str)
+
+    return out_tif
 
 
-# ==============================================================================
-# 5. INTERACTIVE TIME-SERIES DASHBOARD WITH BACK/FORWARD ARROW NAVIGATION
-# ==============================================================================
+# ---------------------------------------------------------------------------
+# 6. Interactive Dashboard (HH + HV + Application Product in WGS84 Lat/Lon)
+# ---------------------------------------------------------------------------
 
-def launch_timeseries_dashboard(cube_dict: dict, site_name: str, application: str, default_layer: str = "hv_db"):
+def launch_timeseries_dashboard(
+    cube_dict: dict,
+    site_name: str,
+    application: str,
+):
     """
-    Launch an interactive workshop dashboard containing:
-      - Navigation bar with Left/Right arrow buttons (< Prev / Next >), Date Slider,
-        and Layer Dropdown (HV dB, HH dB, HV-HH Ratio dB, Dual-Pol RVI)
-      - Left Panel : Spatial map for the selected date (highlighted on the timeline)
-      - Right Panel: Multi-date HH/HV backscatter & RVI curve with vertical cursor
-      - Bottom Card: Live scene statistics & delta vs. baseline (Date 0)
+    Launch an interactive 10 m WGS84 dashboard displaying 3 synchronized spatial maps:
+      1. HH Backscatter (dB)
+      2. HV Backscatter (dB)
+      3. Application Product:
+         - Crop Growth   -> DpRVI Map (0 - 1)
+         - Flood Mapping -> Otsu Binary Floodwater Mask (Water vs Land)
+         - Deforestation -> CVA Change Magnitude (dB) / Clearing Alert
+    plus synchronized temporal curves and live AOI metrics.
     """
     dates = cube_dict["dates"]
     stats = cube_dict["stats"]
@@ -652,32 +752,28 @@ def launch_timeseries_dashboard(cube_dict: dict, site_name: str, application: st
     n_dates = len(dates)
 
     if n_dates == 0:
-        raise ValueError("No scenes available in cube_dict to display.")
+        raise ValueError("No acquisitions available in cube_dict.")
 
-    layer_meta = {
-        "hv_db": {"title": "HV Backscatter (dB)", "cmap": "viridis", "vmin": None, "vmax": None},
-        "hh_db": {"title": "HH Backscatter (dB)", "cmap": "cividis", "vmin": None, "vmax": None},
-        "ratio_db": {"title": "Cross-Pol Ratio HV - HH (dB)", "cmap": "plasma", "vmin": None, "vmax": None},
-        "rvi": {"title": "Dual-Pol Radar Vegetation Index (RVI)", "cmap": "YlGn", "vmin": 0.0, "vmax": 1.0},
-    }
+    hh_vmin, hh_vmax = [float(v) for v in np.nanpercentile(cube_dict["hh_db"], [2, 98])]
+    hv_vmin, hv_vmax = [float(v) for v in np.nanpercentile(cube_dict["hv_db"], [2, 98])]
+    cva_vmax = float(np.nanpercentile(cube_dict["cva_mag"], 98))
 
-    # Pre-compute consistent 2nd-98th percentile stretch across the whole time series
-    for key, meta in layer_meta.items():
-        if meta["vmin"] is None:
-            p2, p98 = np.nanpercentile(cube_dict[key], [2, 98])
-            meta["vmin"], meta["vmax"] = float(p2), float(p98)
+    default_product = {
+        "Crop Growth": "dprvi",
+        "Flood Mapping": "otsu",
+        "Deforestation": "cva_mag",
+    }.get(application, "dprvi")
 
-    # Controls
     btn_prev = widgets.Button(
         description="◀ Prev",
-        tooltip="Step backward to previous acquisition date",
-        layout=widgets.Layout(width="95px"),
+        tooltip="Previous acquisition date",
+        layout=widgets.Layout(width="90px"),
         button_style="info",
     )
     btn_next = widgets.Button(
         description="Next ▶",
-        tooltip="Step forward to next acquisition date",
-        layout=widgets.Layout(width="95px"),
+        tooltip="Next acquisition date",
+        layout=widgets.Layout(width="90px"),
         button_style="info",
     )
     date_slider = widgets.IntSlider(
@@ -687,26 +783,29 @@ def launch_timeseries_dashboard(cube_dict: dict, site_name: str, application: st
         step=1,
         description="Step:",
         continuous_update=False,
-        layout=widgets.Layout(width="340px"),
+        layout=widgets.Layout(width="320px"),
     )
-    layer_dropdown = widgets.Dropdown(
+    product_dropdown = widgets.Dropdown(
         options=[
-            ("HV Backscatter (dB)", "hv_db"),
-            ("HH Backscatter (dB)", "hh_db"),
-            ("Cross-Pol Ratio: HV - HH (dB)", "ratio_db"),
-            ("Dual-Pol RVI (0 - 1)", "rvi"),
+            ("Crop Method: DpRVI (0 - 1)", "dprvi"),
+            ("Flood Method: Otsu Water Mask", "otsu"),
+            ("Deforestation: CVA Magnitude (dB)", "cva_mag"),
+            ("Deforestation: CVA Angle (deg)", "cva_angle"),
         ],
-        value=default_layer if default_layer in layer_meta else "hv_db",
-        description="Layer:",
-        layout=widgets.Layout(width="290px"),
+        value=default_product,
+        description="3rd Map:",
+        layout=widgets.Layout(width="310px"),
     )
     date_badge = widgets.HTML()
     stats_card = widgets.HTML()
     plot_out = widgets.Output()
 
-    def render_dashboard(idx: int, layer_key: str):
+    water_cmap = ListedColormap(["#d9d9d9", "#0284c7"])  # 0 = Land (gray), 1 = Floodwater (blue)
+
+    def render_dashboard(idx: int, third_layer: str):
         dt = dates[idx]
         dt_str = dt.strftime("%Y-%m-%d")
+        base_str = dates[0].strftime("%Y-%m-%d")
         row = stats.iloc[idx]
         base = stats.iloc[0]
 
@@ -721,62 +820,102 @@ def launch_timeseries_dashboard(cube_dict: dict, site_name: str, application: st
 
         d_hh = row["HH_mean_dB"] - base["HH_mean_dB"]
         d_hv = row["HV_mean_dB"] - base["HV_mean_dB"]
-        d_rvi = row["RVI_mean"] - base["RVI_mean"]
+        d_dprvi = row["DpRVI_mean"] - base["DpRVI_mean"]
+
+        # Application-specific highlight metric column in the live table
+        if application == "Flood Mapping":
+            app_col_hdr = f"Otsu Water ({cube_dict['otsu_pol']} < {row['Otsu_Thresh_dB']:.1f} dB)"
+            app_col_val = f"<b style='color:#0369a1;'>{row['Flood_Water_Pct']:.1f}%</b> ({row['Flood_Water_km2']:.2f} km²)"
+        elif application == "Deforestation":
+            app_col_hdr = f"CVA Mag & Clearing (vs {base_str})"
+            app_col_val = f"<b style='color:#b91c1c;'>{row['CVA_Mag_mean_dB']:.2f} dB</b> | Alert: {row['Deforest_Alert_km2']:.2f} km²"
+        else:
+            app_col_hdr = "Mean DpRVI (ΔDpRVI)"
+            app_col_val = f"<b style='color:#15803d;'>{row['DpRVI_mean']:.3f}</b> ({d_dprvi:+.3f})"
 
         stats_card.value = f"""
         <div style="background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:10px 14px; margin-top:4px; font-family:sans-serif;">
           <div style="font-size:13px; font-weight:bold; color:#0f172a; margin-bottom:6px;">
-            AOI Summary Statistics — {site_name} ({application}) &nbsp;|&nbsp; Acquisition: {dt_str}
+            10 m AOI Summary — {site_name} ({application}) &nbsp;|&nbsp; Date: {dt_str}
           </div>
           <table style="width:100%; border-collapse:collapse; font-size:12.5px; text-align:center;">
             <tr style="background:#e2e8f0; color:#1e293b;">
               <th style="padding:5px;">HH Mean ± SD</th>
-              <th style="padding:5px;">ΔHH vs Start</th>
+              <th style="padding:5px;">ΔHH vs {base_str}</th>
               <th style="padding:5px;">HV Mean ± SD</th>
-              <th style="padding:5px;">ΔHV vs Start</th>
-              <th style="padding:5px;">HV - HH Ratio</th>
-              <th style="padding:5px;">Mean RVI (ΔRVI)</th>
-              <th style="padding:5px;">Valid Pixels</th>
+              <th style="padding:5px;">ΔHV vs {base_str}</th>
+              <th style="padding:5px;">{app_col_hdr}</th>
+              <th style="padding:5px;">AOI Coverage</th>
             </tr>
             <tr style="background:white;">
               <td style="padding:6px;"><b>{row['HH_mean_dB']:.2f}</b> ± {row['HH_std_dB']:.2f} dB</td>
-              <td style="padding:6px; color:{'#b91c1c' if d_hh < -1 else ('#15803d' if d_hh > 1 else '#334155')};"><b>{d_hh:+.2f} dB</b></td>
+              <td style="padding:6px;"><b>{d_hh:+.2f} dB</b></td>
               <td style="padding:6px;"><b>{row['HV_mean_dB']:.2f}</b> ± {row['HV_std_dB']:.2f} dB</td>
-              <td style="padding:6px; color:{'#b91c1c' if d_hv < -1 else ('#15803d' if d_hv > 1 else '#334155')};"><b>{d_hv:+.2f} dB</b></td>
-              <td style="padding:6px;"><b>{row['HV_HH_ratio_dB']:.2f} dB</b></td>
-              <td style="padding:6px;"><b>{row['RVI_mean']:.3f}</b> ({d_rvi:+.3f})</td>
+              <td style="padding:6px;"><b>{d_hv:+.2f} dB</b></td>
+              <td style="padding:6px;">{app_col_val}</td>
               <td style="padding:6px;">{row['Valid_Pct']:.1f}%</td>
             </tr>
           </table>
         </div>
         """
 
-        meta = layer_meta[layer_key]
-        img = cube_dict[layer_key][idx]
-
         with plot_out:
             clear_output(wait=True)
-            fig = plt.figure(figsize=(14, 5.4), constrained_layout=True)
-            gs = fig.add_gridspec(2, 2, width_ratios=[1.05, 1.25], height_ratios=[1.35, 1.0])
+            fig = plt.figure(figsize=(16.5, 7.8), constrained_layout=True)
+            gs = fig.add_gridspec(2, 3, height_ratios=[1.25, 1.0])
 
-            # Left: Spatial raster map spanning both rows
-            ax_map = fig.add_subplot(gs[:, 0])
-            im = ax_map.imshow(
-                img,
-                cmap=meta["cmap"],
-                vmin=meta["vmin"],
-                vmax=meta["vmax"],
-                extent=extent,
-            )
-            ax_map.set_title(f"{meta['title']}\nDate: {dt_str}", fontsize=11.5, fontweight="bold")
-            ax_map.set_xlabel("Easting (m)")
-            ax_map.set_ylabel("Northing (m)")
-            cbar = fig.colorbar(im, ax=ax_map, fraction=0.046, pad=0.04)
-            cbar.set_label(meta["title"], fontsize=9.5)
+            # 1. HH Backscatter Map
+            ax_hh = fig.add_subplot(gs[0, 0])
+            im_hh = ax_hh.imshow(cube_dict["hh_db"][idx], cmap="cividis", vmin=hh_vmin, vmax=hh_vmax, extent=extent)
+            ax_hh.set_title(f"HH Backscatter (10 m) — {dt_str}", fontsize=10.5, fontweight="bold")
+            ax_hh.set_xlabel("Longitude (°E)")
+            ax_hh.set_ylabel("Latitude (°N)")
+            ax_hh.xaxis.set_major_formatter(FormatStrFormatter("%.2f°"))
+            ax_hh.yaxis.set_major_formatter(FormatStrFormatter("%.2f°"))
+            fig.colorbar(im_hh, ax=ax_hh, fraction=0.046, pad=0.04, label="HH (dB)")
 
-            # Top-right: HH and HV time series
-            ax_ts = fig.add_subplot(gs[0, 1])
-            ax_ts.plot(stats["Date"], stats["HH_mean_dB"], "o-", color="#1f77b4", lw=1.8, label="HH (dB)")
+            # 2. HV Backscatter Map
+            ax_hv = fig.add_subplot(gs[0, 1])
+            im_hv = ax_hv.imshow(cube_dict["hv_db"][idx], cmap="viridis", vmin=hv_vmin, vmax=hv_vmax, extent=extent)
+            ax_hv.set_title(f"HV Backscatter (10 m) — {dt_str}", fontsize=10.5, fontweight="bold")
+            ax_hv.set_xlabel("Longitude (°E)")
+            ax_hv.set_ylabel("Latitude (°N)")
+            ax_hv.xaxis.set_major_formatter(FormatStrFormatter("%.2f°"))
+            ax_hv.yaxis.set_major_formatter(FormatStrFormatter("%.2f°"))
+            fig.colorbar(im_hv, ax=ax_hv, fraction=0.046, pad=0.04, label="HV (dB)")
+
+            # 3. Application-Specific Map (DpRVI / Otsu Flood Mask / CVA)
+            ax_app = fig.add_subplot(gs[0, 2])
+            if third_layer == "otsu":
+                im_app = ax_app.imshow(cube_dict["otsu_mask"][idx], cmap=water_cmap, vmin=0, vmax=1, extent=extent)
+                ax_app.set_title(
+                    f"Otsu Flood Mask ({cube_dict['otsu_pol']} < {row['Otsu_Thresh_dB']:.1f} dB) — {dt_str}",
+                    fontsize=10.5,
+                    fontweight="bold",
+                )
+                cbar = fig.colorbar(im_app, ax=ax_app, fraction=0.046, pad=0.04, ticks=[0.25, 0.75])
+                cbar.ax.set_yticklabels(["Land", "Water"])
+            elif third_layer == "cva_mag":
+                im_app = ax_app.imshow(cube_dict["cva_mag"][idx], cmap="magma", vmin=0.0, vmax=max(1.0, cva_vmax), extent=extent)
+                ax_app.set_title(f"CVA Magnitude ||ΔV|| (vs {base_str}) — {dt_str}", fontsize=10.5, fontweight="bold")
+                fig.colorbar(im_app, ax=ax_app, fraction=0.046, pad=0.04, label="||ΔV|| (dB)")
+            elif third_layer == "cva_angle":
+                im_app = ax_app.imshow(cube_dict["cva_angle"][idx], cmap="twilight_shifted", vmin=-180, vmax=180, extent=extent)
+                ax_app.set_title(f"CVA Direction Angle θ (deg) — {dt_str}", fontsize=10.5, fontweight="bold")
+                fig.colorbar(im_app, ax=ax_app, fraction=0.046, pad=0.04, label="Angle θ (°)")
+            else:
+                im_app = ax_app.imshow(cube_dict["dprvi"][idx], cmap="YlGn", vmin=0.0, vmax=1.0, extent=extent)
+                ax_app.set_title(f"Crop DpRVI (0–1) — {dt_str}", fontsize=10.5, fontweight="bold")
+                fig.colorbar(im_app, ax=ax_app, fraction=0.046, pad=0.04, label="DpRVI")
+
+            ax_app.set_xlabel("Longitude (°E)")
+            ax_app.set_ylabel("Latitude (°N)")
+            ax_app.xaxis.set_major_formatter(FormatStrFormatter("%.2f°"))
+            ax_app.yaxis.set_major_formatter(FormatStrFormatter("%.2f°"))
+
+            # Bottom Row: Synchronized HH, HV & Application Metric Time-Series
+            ax_ts = fig.add_subplot(gs[1, :])
+            ax_ts.plot(stats["Date"], stats["HH_mean_dB"], "o-", color="#1f77b4", lw=2, label="HH Mean (dB)")
             ax_ts.fill_between(
                 stats["Date"],
                 stats["HH_mean_dB"] - stats["HH_std_dB"],
@@ -784,7 +923,7 @@ def launch_timeseries_dashboard(cube_dict: dict, site_name: str, application: st
                 color="#1f77b4",
                 alpha=0.14,
             )
-            ax_ts.plot(stats["Date"], stats["HV_mean_dB"], "s-", color="#2ca02c", lw=1.8, label="HV (dB)")
+            ax_ts.plot(stats["Date"], stats["HV_mean_dB"], "s-", color="#2ca02c", lw=2, label="HV Mean (dB)")
             ax_ts.fill_between(
                 stats["Date"],
                 stats["HV_mean_dB"] - stats["HV_std_dB"],
@@ -792,32 +931,33 @@ def launch_timeseries_dashboard(cube_dict: dict, site_name: str, application: st
                 color="#2ca02c",
                 alpha=0.14,
             )
-            ax_ts.axvline(dt, color="#dc2626", linestyle="--", lw=1.6, label="Selected Date")
-            ax_ts.scatter([dt, dt], [row["HH_mean_dB"], row["HV_mean_dB"]], color="#dc2626", zorder=5, s=45)
-            ax_ts.set_ylabel("Gamma0 (dB)")
-            ax_ts.set_title(f"Temporal Backscatter Trajectory — {site_name}", fontsize=11, fontweight="bold")
+            ax_ts.axvline(dt, color="#dc2626", linestyle="--", lw=1.8, label=f"Selected ({dt_str})")
+            ax_ts.scatter([dt, dt], [row["HH_mean_dB"], row["HV_mean_dB"]], color="#dc2626", zorder=5, s=55)
+
+            ax_ts.set_ylabel("Gamma0 Backscatter (dB)", fontsize=10.5)
+            ax_ts.set_title(f"10 m Temporal Backscatter & {STUDY_SITES[application]['method']} — {site_name}", fontsize=11, fontweight="bold")
             ax_ts.grid(True, linestyle="--", alpha=0.4)
-            ax_ts.legend(loc="best", fontsize=9, ncol=3)
 
-            # Bottom-right: HV-HH ratio & RVI time series
-            ax_rat = fig.add_subplot(gs[1, 1], sharex=ax_ts)
-            l1 = ax_rat.plot(stats["Date"], stats["HV_HH_ratio_dB"], "^-", color="#d62728", lw=1.6, label="HV - HH (dB)")
-            ax_rat.axvline(dt, color="#dc2626", linestyle="--", lw=1.6)
-            ax_rat.set_ylabel("HV - HH (dB)", color="#d62728")
-            ax_rat.tick_params(axis="y", labelcolor="#d62728")
-            ax_rat.grid(True, linestyle="--", alpha=0.4)
+            ax_r = ax_ts.twinx()
+            if application == "Flood Mapping":
+                ax_r.plot(stats["Date"], stats["Flood_Water_Pct"], "^--", color="#0284c7", lw=1.8, label="Otsu Flooded Area (%)")
+                ax_r.set_ylabel("Inundated Area (%)", color="#0284c7", fontsize=10.5)
+                ax_r.tick_params(axis="y", labelcolor="#0284c7")
+            elif application == "Deforestation":
+                ax_r.plot(stats["Date"], stats["CVA_Mag_mean_dB"], "D--", color="#be123c", lw=1.8, label="Mean CVA Magnitude (dB)")
+                ax_r.set_ylabel("CVA Magnitude ||ΔV|| (dB)", color="#be123c", fontsize=10.5)
+                ax_r.tick_params(axis="y", labelcolor="#be123c")
+            else:
+                ax_r.plot(stats["Date"], stats["DpRVI_mean"], "d--", color="#15803d", lw=1.8, label="Mean DpRVI")
+                ax_r.set_ylabel("DpRVI (0 - 1)", color="#15803d", fontsize=10.5)
+                ax_r.tick_params(axis="y", labelcolor="#15803d")
 
-            ax_rvi = ax_rat.twinx()
-            l2 = ax_rvi.plot(stats["Date"], stats["RVI_mean"], "d--", color="#7e22ce", lw=1.5, label="Dual-Pol RVI")
-            ax_rvi.set_ylabel("RVI", color="#7e22ce")
-            ax_rvi.tick_params(axis="y", labelcolor="#7e22ce")
+            h1, lbl1 = ax_ts.get_legend_handles_labels()
+            h2, lbl2 = ax_r.get_legend_handles_labels()
+            ax_ts.legend(h1 + h2, lbl1 + lbl2, loc="best", fontsize=9.5, ncol=4)
 
-            lines = l1 + l2
-            labels = [l.get_label() for l in lines]
-            ax_rat.legend(lines, labels, loc="best", fontsize=9)
-            ax_rat.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m-%d"))
-            plt.setp(ax_rat.get_xticklabels(), rotation=25, ha="right")
-
+            ax_ts.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m-%d"))
+            plt.setp(ax_ts.get_xticklabels(), rotation=20, ha="right")
             plt.show()
 
     def on_prev(_):
@@ -828,19 +968,18 @@ def launch_timeseries_dashboard(cube_dict: dict, site_name: str, application: st
         if date_slider.value < n_dates - 1:
             date_slider.value += 1
 
-    def on_change(change):
-        render_dashboard(date_slider.value, layer_dropdown.value)
+    def on_change(_):
+        render_dashboard(date_slider.value, product_dropdown.value)
 
     btn_prev.on_click(on_prev)
     btn_next.on_click(on_next)
     date_slider.observe(on_change, names="value")
-    layer_dropdown.observe(on_change, names="value")
+    product_dropdown.observe(on_change, names="value")
 
     nav_bar = widgets.HBox(
-        [btn_prev, btn_next, date_slider, layer_dropdown, date_badge],
+        [btn_prev, btn_next, date_slider, product_dropdown, date_badge],
         layout=widgets.Layout(align_items="center", gap="10px", margin="0 0 6px 0"),
     )
 
-    dashboard_ui = widgets.VBox([nav_bar, stats_card, plot_out])
-    display(dashboard_ui)
-    render_dashboard(0, layer_dropdown.value)
+    display(widgets.VBox([nav_bar, stats_card, plot_out]))
+    render_dashboard(0, product_dropdown.value)

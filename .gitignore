@@ -1,3 +1,9 @@
 time_series/data
 time_series/__pycache__
 time_series/outputs
+time_series/ts_crop/ts_crop_data/
+time_series/ts_deforestation/ts_deforestation_data/
+time_series/ts_flood/ts_flood_data/
+time_series/ts_deforestation/ts_deforestation_outputs/
+time_series/ts_flood/ts_flood_outputs/
+time_series/ts_crop/ts_crop_outputs/
