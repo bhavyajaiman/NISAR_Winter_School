@@ -1,0 +1,319 @@
+<VRTDataset rasterXSize="686" rasterYSize="606">
+  <SRS dataAxisToSRSAxisMapping="1,2">PROJCS["WGS 84 / UTM zone 19S",GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563,AUTHORITY["EPSG","7030"]],AUTHORITY["EPSG","6326"]],PRIMEM["Greenwich",0,AUTHORITY["EPSG","8901"]],UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]],AUTHORITY["EPSG","4326"]],PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",0],PARAMETER["central_meridian",-69],PARAMETER["scale_factor",0.9996],PARAMETER["false_easting",500000],PARAMETER["false_northing",10000000],UNIT["metre",1,AUTHORITY["EPSG","9001"]],AXIS["Easting",EAST],AXIS["Northing",NORTH],AUTHORITY["EPSG","32719"]]</SRS>
+  <GeoTransform>  5.1394000000000000e+05,  1.0000000000000000e+01,  0.0000000000000000e+00,  8.8666600000000000e+06,  0.0000000000000000e+00, -1.0000000000000000e+01</GeoTransform>
+  <VRTRasterBand dataType="Float32" band="1">
+    <Metadata>
+      <MDI key="ACQUISITION_DATE">2025-12-12</MDI>
+    </Metadata>
+    <Description>2025-12-12_NISAR_L2_PR_GCOV_007_118_A_172_2005_DHDH_A_20251212T102545_20251212T102623_X05009_N_F_J_001_HHHH_deforestation</Description>
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="1">NISAR_L2_PR_GCOV_007_118_A_172_2005_DHDH_A_20251212T102545_20251212T102623_X05009_N_F_J_001_HHHH_deforestation.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <SourceProperties RasterXSize="343" RasterYSize="303" DataType="Float32" BlockXSize="256" BlockYSize="256" />
+      <SrcRect xOff="0" yOff="0" xSize="343" ySize="303" />
+      <DstRect xOff="0" yOff="0" xSize="686" ySize="606" />
+      <NODATA>nan</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>
+  <VRTRasterBand dataType="Float32" band="2">
+    <Metadata>
+      <MDI key="ACQUISITION_DATE">2025-12-24</MDI>
+    </Metadata>
+    <Description>2025-12-24_NISAR_L2_PR_GCOV_008_118_A_172_2005_DHDH_A_20251224T102545_20251224T102623_X05009_N_F_J_001_HHHH_deforestation</Description>
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="1">NISAR_L2_PR_GCOV_008_118_A_172_2005_DHDH_A_20251224T102545_20251224T102623_X05009_N_F_J_001_HHHH_deforestation.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <SourceProperties RasterXSize="343" RasterYSize="303" DataType="Float32" BlockXSize="256" BlockYSize="256" />
+      <SrcRect xOff="0" yOff="0" xSize="343" ySize="303" />
+      <DstRect xOff="0" yOff="0" xSize="686" ySize="606" />
+      <NODATA>nan</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>
+  <VRTRasterBand dataType="Float32" band="3">
+    <Metadata>
+      <MDI key="ACQUISITION_DATE">2026-01-05</MDI>
+    </Metadata>
+    <Description>2026-01-05_NISAR_L2_PR_GCOV_009_118_A_172_2005_DHDH_A_20260105T102546_20260105T102624_X05010_N_F_J_001_HHHH_deforestation</Description>
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="1">NISAR_L2_PR_GCOV_009_118_A_172_2005_DHDH_A_20260105T102546_20260105T102624_X05010_N_F_J_001_HHHH_deforestation.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <SourceProperties RasterXSize="343" RasterYSize="303" DataType="Float32" BlockXSize="256" BlockYSize="256" />
+      <SrcRect xOff="0" yOff="0" xSize="343" ySize="303" />
+      <DstRect xOff="0" yOff="0" xSize="686" ySize="606" />
+      <NODATA>nan</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>
+  <VRTRasterBand dataType="Float32" band="4">
+    <Metadata>
+      <MDI key="ACQUISITION_DATE">2026-01-17</MDI>
+    </Metadata>
+    <Description>2026-01-17_NISAR_L2_PR_GCOV_010_118_A_172_2005_DHDH_A_20260117T102546_20260117T102624_X05010_N_F_J_001_HHHH_deforestation</Description>
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="1">NISAR_L2_PR_GCOV_010_118_A_172_2005_DHDH_A_20260117T102546_20260117T102624_X05010_N_F_J_001_HHHH_deforestation.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <SourceProperties RasterXSize="343" RasterYSize="303" DataType="Float32" BlockXSize="256" BlockYSize="256" />
+      <SrcRect xOff="0" yOff="0" xSize="343" ySize="303" />
+      <DstRect xOff="0" yOff="0" xSize="686" ySize="606" />
+      <NODATA>nan</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>
+  <VRTRasterBand dataType="Float32" band="5">
+    <Metadata>
+      <MDI key="ACQUISITION_DATE">2026-06-22</MDI>
+    </Metadata>
+    <Description>2026-06-22_NISAR_L2_PR_GCOV_023_118_A_172_2005_DHDH_A_20260622T102546_20260622T102623_P05023_N_F_J_001_HHHH_deforestation</Description>
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="1">NISAR_L2_PR_GCOV_023_118_A_172_2005_DHDH_A_20260622T102546_20260622T102623_P05023_N_F_J_001_HHHH_deforestation.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <SourceProperties RasterXSize="343" RasterYSize="303" DataType="Float32" BlockXSize="256" BlockYSize="256" />
+      <SrcRect xOff="0" yOff="0" xSize="343" ySize="303" />
+      <DstRect xOff="0" yOff="0" xSize="686" ySize="606" />
+      <NODATA>nan</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>
+  <VRTRasterBand dataType="Float32" band="6">
+    <Metadata>
+      <MDI key="ACQUISITION_DATE">2026-07-16</MDI>
+    </Metadata>
+    <Description>2026-07-16_NISAR_L2_PR_GCOV_025_118_A_172_2005_DHDH_A_20260716T102544_20260716T102621_P05023_N_F_J_001_HHHH_deforestation</Description>
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="1">NISAR_L2_PR_GCOV_025_118_A_172_2005_DHDH_A_20260716T102544_20260716T102621_P05023_N_F_J_001_HHHH_deforestation.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <SourceProperties RasterXSize="343" RasterYSize="303" DataType="Float32" BlockXSize="256" BlockYSize="256" />
+      <SrcRect xOff="0" yOff="0" xSize="343" ySize="303" />
+      <DstRect xOff="0" yOff="0" xSize="686" ySize="606" />
+      <NODATA>nan</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>
+  <VRTRasterBand dataType="Float32" band="7">
+    <Metadata>
+      <MDI key="ACQUISITION_DATE">2026-07-16</MDI>
+    </Metadata>
+    <Description>2026-07-16_NISAR_S2_PR_GCOV_025_118_A_172_3700_DHNA_A_20260716T102543_20260716T102619_P00500_M_F_I_001_HHHH_deforestation</Description>
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="1">NISAR_S2_PR_GCOV_025_118_A_172_3700_DHNA_A_20260716T102543_20260716T102619_P00500_M_F_I_001_HHHH_deforestation.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <SourceProperties RasterXSize="685" RasterYSize="605" DataType="Float32" BlockXSize="256" BlockYSize="256" />
+      <SrcRect xOff="0" yOff="0" xSize="685" ySize="605" />
+      <DstRect xOff="0" yOff="0" xSize="685" ySize="605" />
+      <NODATA>nan</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>
+  <VRTRasterBand dataType="Float32" band="8">
+    <Metadata>
+      <MDI key="ACQUISITION_DATE">2026-08-21</MDI>
+    </Metadata>
+    <Description>2026-08-21_NISAR_L2_PR_GCOV_028_118_A_172_2005_DHDH_A_20260821T102542_20260821T102620_P05023_N_F_J_001_HHHH_deforestation</Description>
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="1">NISAR_L2_PR_GCOV_028_118_A_172_2005_DHDH_A_20260821T102542_20260821T102620_P05023_N_F_J_001_HHHH_deforestation.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <SourceProperties RasterXSize="343" RasterYSize="303" DataType="Float32" BlockXSize="256" BlockYSize="256" />
+      <SrcRect xOff="0" yOff="0" xSize="343" ySize="303" />
+      <DstRect xOff="0" yOff="0" xSize="686" ySize="606" />
+      <NODATA>nan</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>
+  <VRTRasterBand dataType="Float32" band="9">
+    <Metadata>
+      <MDI key="ACQUISITION_DATE">2026-08-21</MDI>
+    </Metadata>
+    <Description>2026-08-21_NISAR_S2_PR_GCOV_028_118_A_172_3700_DHNA_A_20260821T102542_20260821T102618_P00500_M_F_I_001_HHHH_deforestation</Description>
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="1">NISAR_S2_PR_GCOV_028_118_A_172_3700_DHNA_A_20260821T102542_20260821T102618_P00500_M_F_I_001_HHHH_deforestation.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <SourceProperties RasterXSize="685" RasterYSize="605" DataType="Float32" BlockXSize="256" BlockYSize="256" />
+      <SrcRect xOff="0" yOff="0" xSize="685" ySize="605" />
+      <DstRect xOff="0" yOff="0" xSize="685" ySize="605" />
+      <NODATA>nan</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>
+  <VRTRasterBand dataType="Float32" band="10">
+    <Metadata>
+      <MDI key="ACQUISITION_DATE">2026-09-02</MDI>
+    </Metadata>
+    <Description>2026-09-02_NISAR_L2_PR_GCOV_029_118_A_172_2005_DHDH_A_20260902T102542_20260902T102620_P05023_N_F_J_001_HHHH_deforestation</Description>
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="1">NISAR_L2_PR_GCOV_029_118_A_172_2005_DHDH_A_20260902T102542_20260902T102620_P05023_N_F_J_001_HHHH_deforestation.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <SourceProperties RasterXSize="343" RasterYSize="303" DataType="Float32" BlockXSize="256" BlockYSize="256" />
+      <SrcRect xOff="0" yOff="0" xSize="343" ySize="303" />
+      <DstRect xOff="0" yOff="0" xSize="686" ySize="606" />
+      <NODATA>nan</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>
+  <VRTRasterBand dataType="Float32" band="11">
+    <Metadata>
+      <MDI key="ACQUISITION_DATE">2026-09-02</MDI>
+    </Metadata>
+    <Description>2026-09-02_NISAR_S2_PR_GCOV_029_118_A_172_3700_DHNA_A_20260902T102542_20260902T102617_P00500_P_F_I_001_HHHH_deforestation</Description>
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="1">NISAR_S2_PR_GCOV_029_118_A_172_3700_DHNA_A_20260902T102542_20260902T102617_P00500_P_F_I_001_HHHH_deforestation.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <SourceProperties RasterXSize="685" RasterYSize="605" DataType="Float32" BlockXSize="256" BlockYSize="256" />
+      <SrcRect xOff="0" yOff="0" xSize="685" ySize="605" />
+      <DstRect xOff="0" yOff="0" xSize="685" ySize="605" />
+      <NODATA>nan</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>
+  <VRTRasterBand dataType="Float32" band="12">
+    <Metadata>
+      <MDI key="ACQUISITION_DATE">2026-09-14</MDI>
+    </Metadata>
+    <Description>2026-09-14_NISAR_L2_PR_GCOV_030_118_A_172_2005_DHDH_A_20260914T102542_20260914T102620_P05023_N_F_J_001_HHHH_deforestation</Description>
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="1">NISAR_L2_PR_GCOV_030_118_A_172_2005_DHDH_A_20260914T102542_20260914T102620_P05023_N_F_J_001_HHHH_deforestation.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <SourceProperties RasterXSize="343" RasterYSize="303" DataType="Float32" BlockXSize="256" BlockYSize="256" />
+      <SrcRect xOff="0" yOff="0" xSize="343" ySize="303" />
+      <DstRect xOff="0" yOff="0" xSize="686" ySize="606" />
+      <NODATA>nan</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>
+  <VRTRasterBand dataType="Float32" band="13">
+    <Metadata>
+      <MDI key="ACQUISITION_DATE">2026-09-14</MDI>
+    </Metadata>
+    <Description>2026-09-14_NISAR_S2_PR_GCOV_030_118_A_172_3700_DHNA_A_20260914T102542_20260914T102617_P00500_M_F_I_001_HHHH_deforestation</Description>
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="1">NISAR_S2_PR_GCOV_030_118_A_172_3700_DHNA_A_20260914T102542_20260914T102617_P00500_M_F_I_001_HHHH_deforestation.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <SourceProperties RasterXSize="685" RasterYSize="605" DataType="Float32" BlockXSize="256" BlockYSize="256" />
+      <SrcRect xOff="0" yOff="0" xSize="685" ySize="605" />
+      <DstRect xOff="0" yOff="0" xSize="685" ySize="605" />
+      <NODATA>nan</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>
+  <VRTRasterBand dataType="Float32" band="14">
+    <Metadata>
+      <MDI key="ACQUISITION_DATE">2026-09-26</MDI>
+    </Metadata>
+    <Description>2026-09-26_NISAR_L2_PR_GCOV_031_118_A_172_2005_DHDH_A_20260926T102542_20260926T102620_P05023_N_F_J_001_HHHH_deforestation</Description>
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="1">NISAR_L2_PR_GCOV_031_118_A_172_2005_DHDH_A_20260926T102542_20260926T102620_P05023_N_F_J_001_HHHH_deforestation.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <SourceProperties RasterXSize="343" RasterYSize="303" DataType="Float32" BlockXSize="256" BlockYSize="256" />
+      <SrcRect xOff="0" yOff="0" xSize="343" ySize="303" />
+      <DstRect xOff="0" yOff="0" xSize="686" ySize="606" />
+      <NODATA>nan</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>
+  <VRTRasterBand dataType="Float32" band="15">
+    <Metadata>
+      <MDI key="ACQUISITION_DATE">2026-09-26</MDI>
+    </Metadata>
+    <Description>2026-09-26_NISAR_S2_PR_GCOV_031_118_A_172_3700_DHNA_A_20260926T102542_20260926T102617_P00500_M_F_I_001_HHHH_deforestation</Description>
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="1">NISAR_S2_PR_GCOV_031_118_A_172_3700_DHNA_A_20260926T102542_20260926T102617_P00500_M_F_I_001_HHHH_deforestation.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <SourceProperties RasterXSize="685" RasterYSize="605" DataType="Float32" BlockXSize="256" BlockYSize="256" />
+      <SrcRect xOff="0" yOff="0" xSize="685" ySize="605" />
+      <DstRect xOff="0" yOff="0" xSize="685" ySize="605" />
+      <NODATA>nan</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>
+  <VRTRasterBand dataType="Float32" band="16">
+    <Metadata>
+      <MDI key="ACQUISITION_DATE">2026-10-08</MDI>
+    </Metadata>
+    <Description>2026-10-08_NISAR_L2_PR_GCOV_032_118_A_172_2005_DHDH_A_20261008T102542_20261008T102620_P05023_N_F_J_001_HHHH_deforestation</Description>
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="1">NISAR_L2_PR_GCOV_032_118_A_172_2005_DHDH_A_20261008T102542_20261008T102620_P05023_N_F_J_001_HHHH_deforestation.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <SourceProperties RasterXSize="343" RasterYSize="303" DataType="Float32" BlockXSize="256" BlockYSize="256" />
+      <SrcRect xOff="0" yOff="0" xSize="343" ySize="303" />
+      <DstRect xOff="0" yOff="0" xSize="686" ySize="606" />
+      <NODATA>nan</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>
+  <VRTRasterBand dataType="Float32" band="17">
+    <Metadata>
+      <MDI key="ACQUISITION_DATE">2026-10-08</MDI>
+    </Metadata>
+    <Description>2026-10-08_NISAR_S2_PR_GCOV_032_118_A_172_3700_DHNA_A_20261008T102542_20261008T102618_P00500_M_F_I_001_HHHH_deforestation</Description>
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="1">NISAR_S2_PR_GCOV_032_118_A_172_3700_DHNA_A_20261008T102542_20261008T102618_P00500_M_F_I_001_HHHH_deforestation.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <SourceProperties RasterXSize="685" RasterYSize="605" DataType="Float32" BlockXSize="256" BlockYSize="256" />
+      <SrcRect xOff="0" yOff="0" xSize="685" ySize="605" />
+      <DstRect xOff="0" yOff="0" xSize="685" ySize="605" />
+      <NODATA>nan</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>
+  <VRTRasterBand dataType="Float32" band="18">
+    <Metadata>
+      <MDI key="ACQUISITION_DATE">2026-10-20</MDI>
+    </Metadata>
+    <Description>2026-10-20_NISAR_L2_PR_GCOV_033_118_A_172_2005_DHDH_A_20261020T102542_20261020T102620_P05023_N_F_J_001_HHHH_deforestation</Description>
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="1">NISAR_L2_PR_GCOV_033_118_A_172_2005_DHDH_A_20261020T102542_20261020T102620_P05023_N_F_J_001_HHHH_deforestation.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <SourceProperties RasterXSize="343" RasterYSize="303" DataType="Float32" BlockXSize="256" BlockYSize="256" />
+      <SrcRect xOff="0" yOff="0" xSize="343" ySize="303" />
+      <DstRect xOff="0" yOff="0" xSize="686" ySize="606" />
+      <NODATA>nan</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>
+  <VRTRasterBand dataType="Float32" band="19">
+    <Metadata>
+      <MDI key="ACQUISITION_DATE">2026-10-20</MDI>
+    </Metadata>
+    <Description>2026-10-20_NISAR_S2_PR_GCOV_033_118_A_172_3700_DHNA_A_20261020T102542_20261020T102618_P00500_M_F_I_001_HHHH_deforestation</Description>
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="1">NISAR_S2_PR_GCOV_033_118_A_172_3700_DHNA_A_20261020T102542_20261020T102618_P00500_M_F_I_001_HHHH_deforestation.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <SourceProperties RasterXSize="685" RasterYSize="605" DataType="Float32" BlockXSize="256" BlockYSize="256" />
+      <SrcRect xOff="0" yOff="0" xSize="685" ySize="605" />
+      <DstRect xOff="0" yOff="0" xSize="685" ySize="605" />
+      <NODATA>nan</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>
+  <VRTRasterBand dataType="Float32" band="20">
+    <Metadata>
+      <MDI key="ACQUISITION_DATE">2026-11-01</MDI>
+    </Metadata>
+    <Description>2026-11-01_NISAR_L2_PR_GCOV_034_118_A_172_2005_DHDH_A_20261101T102543_20261101T102621_P05036_N_F_J_001_HHHH_deforestation</Description>
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="1">NISAR_L2_PR_GCOV_034_118_A_172_2005_DHDH_A_20261101T102543_20261101T102621_P05036_N_F_J_001_HHHH_deforestation.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <SourceProperties RasterXSize="343" RasterYSize="303" DataType="Float32" BlockXSize="256" BlockYSize="256" />
+      <SrcRect xOff="0" yOff="0" xSize="343" ySize="303" />
+      <DstRect xOff="0" yOff="0" xSize="686" ySize="606" />
+      <NODATA>nan</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>
+  <VRTRasterBand dataType="Float32" band="21">
+    <Metadata>
+      <MDI key="ACQUISITION_DATE">2026-11-01</MDI>
+    </Metadata>
+    <Description>2026-11-01_NISAR_S2_PR_GCOV_034_118_A_172_3700_DHNA_A_20261101T102543_20261101T102618_P00500_M_F_I_001_HHHH_deforestation</Description>
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="1">NISAR_S2_PR_GCOV_034_118_A_172_3700_DHNA_A_20261101T102543_20261101T102618_P00500_M_F_I_001_HHHH_deforestation.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <SourceProperties RasterXSize="685" RasterYSize="605" DataType="Float32" BlockXSize="256" BlockYSize="256" />
+      <SrcRect xOff="0" yOff="0" xSize="685" ySize="605" />
+      <DstRect xOff="0" yOff="0" xSize="685" ySize="605" />
+      <NODATA>nan</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>
+</VRTDataset>

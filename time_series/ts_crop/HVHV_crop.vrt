@@ -1,0 +1,109 @@
+<VRTDataset rasterXSize="1057" rasterYSize="1000">
+  <SRS dataAxisToSRSAxisMapping="1,2">PROJCS["WGS 84 / UTM zone 43N",GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563,AUTHORITY["EPSG","7030"]],AUTHORITY["EPSG","6326"]],PRIMEM["Greenwich",0,AUTHORITY["EPSG","8901"]],UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]],AUTHORITY["EPSG","4326"]],PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",0],PARAMETER["central_meridian",75],PARAMETER["scale_factor",0.9996],PARAMETER["false_easting",500000],PARAMETER["false_northing",0],UNIT["metre",1,AUTHORITY["EPSG","9001"]],AXIS["Easting",EAST],AXIS["Northing",NORTH],AUTHORITY["EPSG","32643"]]</SRS>
+  <GeoTransform>  5.1435000000000000e+05,  1.0000000000000000e+01,  0.0000000000000000e+00,  3.4008200000000000e+06,  0.0000000000000000e+00, -1.0000000000000000e+01</GeoTransform>
+  <VRTRasterBand dataType="Float32" band="1">
+    <Metadata>
+      <MDI key="ACQUISITION_DATE">2026-10-23</MDI>
+    </Metadata>
+    <Description>2026-10-23_NISAR_L2_PR_GCOV_033_156_A_017_4005_DHDH_A_20261023T001309_20261023T001344_P05036_N_F_J_001_HVHV_crop</Description>
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="1">NISAR_L2_PR_GCOV_033_156_A_017_4005_DHDH_A_20261023T001309_20261023T001344_P05036_N_F_J_001_HVHV_crop.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <SourceProperties RasterXSize="1057" RasterYSize="1000" DataType="Float32" BlockXSize="256" BlockYSize="256" />
+      <SrcRect xOff="0" yOff="0" xSize="1057" ySize="1000" />
+      <DstRect xOff="0" yOff="0" xSize="1057" ySize="1000" />
+      <NODATA>nan</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>
+  <VRTRasterBand dataType="Float32" band="2">
+    <Metadata>
+      <MDI key="ACQUISITION_DATE">2026-11-02</MDI>
+    </Metadata>
+    <Description>2026-11-02_NISAR_L2_PR_GCOV_034_135_D_073_4005_DHDH_A_20261102T134738_20261102T134809_P05036_N_F_J_001_HVHV_crop</Description>
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="1">NISAR_L2_PR_GCOV_034_135_D_073_4005_DHDH_A_20261102T134738_20261102T134809_P05036_N_F_J_001_HVHV_crop.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <SourceProperties RasterXSize="1057" RasterYSize="1000" DataType="Float32" BlockXSize="256" BlockYSize="256" />
+      <SrcRect xOff="0" yOff="0" xSize="1057" ySize="1000" />
+      <DstRect xOff="0" yOff="0" xSize="1057" ySize="1000" />
+      <NODATA>nan</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>
+  <VRTRasterBand dataType="Float32" band="3">
+    <Metadata>
+      <MDI key="ACQUISITION_DATE">2026-11-04</MDI>
+    </Metadata>
+    <Description>2026-11-04_NISAR_L2_PR_GCOV_034_156_A_017_4005_DHDH_A_20261104T001309_20261104T001344_P05036_N_F_J_001_HVHV_crop</Description>
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="1">NISAR_L2_PR_GCOV_034_156_A_017_4005_DHDH_A_20261104T001309_20261104T001344_P05036_N_F_J_001_HVHV_crop.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <SourceProperties RasterXSize="1057" RasterYSize="1000" DataType="Float32" BlockXSize="256" BlockYSize="256" />
+      <SrcRect xOff="0" yOff="0" xSize="1057" ySize="1000" />
+      <DstRect xOff="0" yOff="0" xSize="1057" ySize="1000" />
+      <NODATA>nan</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>
+  <VRTRasterBand dataType="Float32" band="4">
+    <Metadata>
+      <MDI key="ACQUISITION_DATE">2026-11-14</MDI>
+    </Metadata>
+    <Description>2026-11-14_NISAR_L2_PR_GCOV_035_135_D_073_4005_DHDH_A_20261114T134738_20261114T134810_P05036_N_F_J_001_HVHV_crop</Description>
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="1">NISAR_L2_PR_GCOV_035_135_D_073_4005_DHDH_A_20261114T134738_20261114T134810_P05036_N_F_J_001_HVHV_crop.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <SourceProperties RasterXSize="1057" RasterYSize="1000" DataType="Float32" BlockXSize="256" BlockYSize="256" />
+      <SrcRect xOff="0" yOff="0" xSize="1057" ySize="1000" />
+      <DstRect xOff="0" yOff="0" xSize="1057" ySize="1000" />
+      <NODATA>nan</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>
+  <VRTRasterBand dataType="Float32" band="5">
+    <Metadata>
+      <MDI key="ACQUISITION_DATE">2026-11-16</MDI>
+    </Metadata>
+    <Description>2026-11-16_NISAR_L2_PR_GCOV_035_156_A_017_4005_DHDH_A_20261116T001310_20261116T001345_P05036_N_F_J_001_HVHV_crop</Description>
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="1">NISAR_L2_PR_GCOV_035_156_A_017_4005_DHDH_A_20261116T001310_20261116T001345_P05036_N_F_J_001_HVHV_crop.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <SourceProperties RasterXSize="1057" RasterYSize="1000" DataType="Float32" BlockXSize="256" BlockYSize="256" />
+      <SrcRect xOff="0" yOff="0" xSize="1057" ySize="1000" />
+      <DstRect xOff="0" yOff="0" xSize="1057" ySize="1000" />
+      <NODATA>nan</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>
+  <VRTRasterBand dataType="Float32" band="6">
+    <Metadata>
+      <MDI key="ACQUISITION_DATE">2026-11-26</MDI>
+    </Metadata>
+    <Description>2026-11-26_NISAR_L2_PR_GCOV_036_135_D_073_4005_DHDH_A_20261126T134739_20261126T134811_P05036_N_F_J_001_HVHV_crop</Description>
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="1">NISAR_L2_PR_GCOV_036_135_D_073_4005_DHDH_A_20261126T134739_20261126T134811_P05036_N_F_J_001_HVHV_crop.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <SourceProperties RasterXSize="1057" RasterYSize="1000" DataType="Float32" BlockXSize="256" BlockYSize="256" />
+      <SrcRect xOff="0" yOff="0" xSize="1057" ySize="1000" />
+      <DstRect xOff="0" yOff="0" xSize="1057" ySize="1000" />
+      <NODATA>nan</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>
+  <VRTRasterBand dataType="Float32" band="7">
+    <Metadata>
+      <MDI key="ACQUISITION_DATE">2026-11-28</MDI>
+    </Metadata>
+    <Description>2026-11-28_NISAR_L2_PR_GCOV_036_156_A_017_4005_DHDH_A_20261128T001310_20261128T001345_P05036_N_F_J_001_HVHV_crop</Description>
+    <NoDataValue>nan</NoDataValue>
+    <ComplexSource>
+      <SourceFilename relativeToVRT="1">NISAR_L2_PR_GCOV_036_156_A_017_4005_DHDH_A_20261128T001310_20261128T001345_P05036_N_F_J_001_HVHV_crop.tif</SourceFilename>
+      <SourceBand>1</SourceBand>
+      <SourceProperties RasterXSize="1057" RasterYSize="1000" DataType="Float32" BlockXSize="256" BlockYSize="256" />
+      <SrcRect xOff="0" yOff="0" xSize="1057" ySize="1000" />
+      <DstRect xOff="0" yOff="0" xSize="1057" ySize="1000" />
+      <NODATA>nan</NODATA>
+    </ComplexSource>
+  </VRTRasterBand>
+</VRTDataset>
